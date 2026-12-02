@@ -387,7 +387,7 @@ This section records the conceptual entities and data-quality concerns. The fina
 | **Parcel event (tracking history)** | Immutable record of each movement/status change. | Parcel, status, timestamp, branch, actor, actor role, note, sequence; append-only. |
 | **Payment attempt** | Each online payment attempt and gateway outcome. | Attempt ID, parcel, customer, amount, currency, gateway reference, status, idempotency key. |
 | **COD record** | Expected COD, amount collected, collector and simple handover/reconciliation status. | Separate expected, collected and remitted values; branch and time; audited corrections. |
-| **Manual refund** | Refund recorded by Admin. | Parcel, payment, amount, reason, approver, date, reference. |
+| **Financial adjustment** | Manual prepaid refund or additional charge recorded by Admin. | Parcel, payment for a refund, type, amount, verified weight for a charge, reason, approver, date, status, reference. |
 | **Pricing rule** | Delivery-charge configuration. | Base rates, extra-kg rate, effective dates, active flag, who changed it. |
 | **Audit log** | Who changed what and why for sensitive actions. | Actor, action, target, before/after, reason, time. |
 
@@ -397,8 +397,8 @@ This section records the conceptual entities and data-quality concerns. The fina
 - An operator is assigned to exactly one branch at a time; past actions keep the branch of record.
 - A parcel has one immutable origin branch, one immutable destination branch, and a current custody branch that changes through events.
 - A parcel has zero or more payment attempts; at most one successful prepaid payment is valid.
-- A parcel has zero or one COD record at delivery, plus any later audited correction.
-- A parcel may have multiple manual financial adjustments, such as recorded refunds or a pre-dispatch weight-difference adjustment. Adjustments never rewrite the original payment or COD record.
+- A parcel has exactly one COD record when `paymentMethod` is `COD`, created at booking, and none when prepaid. The expected collection may be revised only before dispatch when a verified weight difference is approved; the revision is append-only on the COD record.
+- A prepaid parcel may have multiple manual financial adjustments, such as recorded refunds or a pre-dispatch additional charge for a verified weight difference. A COD weight difference is not a financial adjustment; it revises the COD expected collection. Adjustments never rewrite the original payment, COD collection record or pricing snapshot.
 - Every parcel event references exactly one parcel and, where applicable, one branch and one actor.
 - Delivered, returned and cancelled parcels are terminal; corrections are new auditable records, not edits.
 

@@ -1,22 +1,27 @@
 import { Router } from 'express';
 import { BranchRoutes } from '../modules/branch/branch.route';
+import { HealthRoutes } from '../modules/health/health.route';
+
+interface ModuleRoute {
+  path: string;
+  route: Router;
+}
 
 const router = Router();
-const moduleRoutes = [
+
+const moduleRoutes: ModuleRoute[] = [
+  {
+    path: '/health',
+    route: HealthRoutes,
+  },
   {
     path: '/branches',
     route: BranchRoutes,
   },
 ];
 
-// router.use('/branches', BranchRoutes)
-// router.use('/branches', BranchRoutes)
-// router.use('/branches', BranchRoutes)
-// router.use('/branches', BranchRoutes)
-// router.use('/branches', BranchRoutes)
-// router.use('/branches', BranchRoutes)
-moduleRoutes.forEach((route) => {
-  router.use(route.path, route.route);
+moduleRoutes.forEach(({ path, route }) => {
+  router.use(path, route);
 });
 
 export default router;

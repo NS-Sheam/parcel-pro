@@ -61,7 +61,7 @@
 | --- | --- | --- |
 | **BR-PRC-08** | Pricing uses the selected **origin and destination branch districts**. | PROJECT DEFAULT |
 | **BR-PRC-09** | Pricing uses the customer’s **declared weight** at booking. | PROJECT DEFAULT |
-| **BR-PRC-10** | Branch staff may verify the weight before dispatch. If it differs, Admin or authorized staff must resolve the price difference before dispatch; the adjustment and any resulting payment or refund are recorded and audited. | PROJECT DEFAULT |
+| **BR-PRC-10** | Branch staff may verify the weight before dispatch. If it differs, Admin or authorized staff must resolve the price difference before dispatch; the adjustment and any resulting payment, refund or revised COD expected collection are recorded and audited. | PROJECT DEFAULT |
 | **BR-PRC-11** | No volumetric weight, special handling, category-based pricing, discounts or promotional codes in Phase 1. | PROJECT DEFAULT |
 | **BR-PRC-12** | Admin can update pricing. | PROJECT DEFAULT |
 | **BR-PRC-13** | Every new booking stores a snapshot of the applied delivery charge. Existing bookings do not change when pricing is updated. | PROJECT DEFAULT |

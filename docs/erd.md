@@ -14,7 +14,7 @@
 ## 1. How to read the diagram
 
 - **Solid lines** are identifying relationships backed by an ObjectId reference in the child collection.
-- **`||`** means exactly one; **`|o`** means zero or one; **`o{`** means zero or more.
+- **`||`** means exactly one; **`|o` / `o|`** means zero or one; **`o{` / `}o`** means zero or more.
 - `PK` = primary key, `FK` = foreign-key-style reference, `UK` = unique key.
 - The application enforces referential integrity because MongoDB does not enforce foreign keys.
 - `accounts`, `sessions` and `verifications` are managed by Better Auth. Their exact field names follow the installed Better Auth version; the application treats `users` as the canonical identity.
@@ -32,11 +32,11 @@ erDiagram
     USERS ||--o{ PAYMENTS : makes
     USERS ||--o{ FINANCIAL_ADJUSTMENTS : records
     USERS |o--o{ AUDIT_LOGS : performs
-    BRANCHES ||--o{ USERS : employs
+    BRANCHES |o--o{ USERS : employs
     BRANCHES ||--o{ PARCELS : origin
     BRANCHES ||--o{ PARCELS : destination
-    BRANCHES ||--o{ PARCELS : custody
-    BRANCHES ||--o{ TRACKING_HISTORIES : located_at
+    BRANCHES |o--o{ PARCELS : custody
+    BRANCHES |o--o{ TRACKING_HISTORIES : located_at
     BRANCHES ||--o{ COD_TRANSACTIONS : held_at
     PRICING_RULES ||--o{ PARCELS : prices
     PARCELS ||--o{ TRACKING_HISTORIES : has
@@ -46,6 +46,7 @@ erDiagram
     PAYMENTS |o--o{ FINANCIAL_ADJUSTMENTS : adjusted_by
     USERS |o--o{ TRACKING_HISTORIES : acts
     USERS |o--o{ COD_TRANSACTIONS : collects
+    USERS |o--o{ COD_TRANSACTIONS : remits
 
     USERS {
         ObjectId _id PK
@@ -153,8 +154,11 @@ erDiagram
         ObjectId _id PK
         ObjectId parcelId FK
         ObjectId branchId FK
+        int expectedDeliveryChargePoisha
+        int expectedCodAmountPoisha
         int expectedCollectionPoisha
         int collectedAmountPoisha
+        int remittedAmountPoisha
         string status
         string reconciliationStatus
         ObjectId collectedByUserId FK
@@ -193,7 +197,7 @@ erDiagram
 | --- | --- |
 | User → Account | One user may have a credential account and an optional Google account. |
 | User → Session | Many sessions per user; suspension or deactivation revokes them immediately. |
-| Branch → Operator | An `OPERATOR` has exactly one current `branchId`; customers and Admins have none. |
+| Branch → Operator | An `OPERATOR` has exactly one current `branchId`; customers and Admins have none. A branch may have zero or more operators. |
 | User → Audit log | An audit record may have an actor or be system-generated. |
 
 ### 3.2 Parcel ownership and branches
@@ -203,7 +207,8 @@ erDiagram
 | Customer → Parcel | One customer owns each parcel. A parcel never changes owner. |
 | Branch → Parcel (origin) | Immutable after booking. |
 | Branch → Parcel (destination) | Immutable after booking. |
-| Branch → Parcel (custody) | Changes only through an allowed transition once the parcel is in the network. |
+| Branch → Parcel (custody) | Changes only through an allowed transition once the parcel is in the network; `null` before origin receipt and after delivery or terminal cancellation. |
+| Branch → Tracking event | Optional. System and customer actions may have no branch. |
 | Pricing rule → Parcel | The parcel keeps a snapshot; the rule can later become inactive. |
 
 Three separate branch references are required. A single branch field cannot answer “booked here”, “destined here”, “incoming” and “at branch now” at the same time.
@@ -214,8 +219,8 @@ Three separate branch references are required. A single branch field cannot answ
 | --- | --- |
 | Parcel → Tracking history | Append-only. One event per movement or status change. No update/delete routes. |
 | Parcel → Payment | Many attempts; at most one attempt may be `SUCCESS` for a prepaid parcel. |
-| Parcel → COD transaction | Zero for prepaid; exactly one for COD. |
-| Parcel → Financial adjustment | Many manual refunds or additional-charge records. |
+| Parcel → COD transaction | Zero for prepaid; exactly one for COD, created at booking. |
+| Parcel → Financial adjustment | Many manual prepaid refunds or additional-charge records. COD expected-collection revisions stay on the COD record. |
 | Payment → Financial adjustment | A refund may reference one successful payment; an additional charge may not. |
 | User → COD transaction | Zero or one collector; zero or one remitter. |
 
@@ -225,9 +230,9 @@ The following facts are deliberately copied into the parcel at booking so histor
 
 - origin and destination branch references;
 - sender and receiver details;
-- declared weight and chargeable weight at booking;
+- declared weight and the initial chargeable weight at booking; a later verified weight is current operational state and never rewrites the pricing snapshot;
 - pricing rule version, rates, districts and total delivery charge;
-- payment method and COD amount.
+- payment method and the original COD amount. A COD expected-collection revision is an append-only later fact on the COD record, not a rewrite of the booking snapshot.
 
 The copy is not a replacement for the referenced record; it is the historical fact of the booking.
 
@@ -272,8 +277,8 @@ stateDiagram-v2
 | --- | --- |
 | `BOOKED → RECEIVED_AT_ORIGIN` | Operator must belong to the origin branch. |
 | `BOOKED → CANCELLED` | Customer must own the parcel; Admin must supply a reason. |
-| `RECEIVED_AT_ORIGIN → IN_TRANSIT` | Origin ≠ destination; prepaid must be `PAID`. |
-| `RECEIVED_AT_ORIGIN → OUT_FOR_DELIVERY` | Only when origin = destination; prepaid must be `PAID`. |
+| `RECEIVED_AT_ORIGIN → IN_TRANSIT` | Origin ≠ destination; prepaid payment must cover the effective charge with no outstanding add-on. |
+| `RECEIVED_AT_ORIGIN → OUT_FOR_DELIVERY` | Only when origin = destination; prepaid payment must cover the effective charge with no outstanding add-on. |
 | `IN_TRANSIT → RECEIVED_AT_DESTINATION` | Operator must belong to the destination branch. |
 | `RECEIVED_AT_DESTINATION → OUT_FOR_DELIVERY` | Parcel must be in destination custody. |
 | `OUT_FOR_DELIVERY → DELIVERED` | Receiver name recorded; COD must be fully collected. |

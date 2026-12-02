@@ -16,16 +16,16 @@
 
 These are the only remaining business decisions. They do not block the simplified design, but they must be answered before the related production configuration or launch step.
 
-| ID | Item to confirm | What the client must provide | Why it matters |
-| --- | --- | --- | --- |
-| **Q-CONF-01** | **Pricing rules, Dhaka boundary and weight limits** | Confirm the brief’s base rates (৳60 Dhaka-to-Dhaka up to 1 kg, ৳120 otherwise up to 1 kg, +৳20 per extra kg) remain current; define exactly what “Dhaka” means; set minimum and maximum accepted weight. | The ৳60/৳120 decision depends on the Dhaka boundary; acceptance limits affect booking validation. |
-| **Q-CONF-02** | **VAT, SSLCommerz fee and COD/return charges** | Confirm whether prices include VAT; who bears the gateway fee; whether a COD handling fee applies; what return/redelivery charge applies. | Affects the amount charged, refunds and accounting. |
-| **Q-CONF-03** | **COD limits, sender payout and cash-holding policy** | Set minimum/maximum COD amount; confirm sender payout schedule/method (paid manually outside the app); confirm branch cash-holding/remittance limits. | Prevents invalid COD bookings and clarifies the manual cash process. |
-| **Q-CONF-04** | **Refund policy and cancellation charges** | Define refunds by cancellation stage, any cancellation fee, who approves refunds, and whether the gateway fee is retained. | Paid cancellations and late payments need a consistent financial outcome. |
-| **Q-CONF-05** | **Branch service coverage and branch data** | Provide the real branch list with codes, names, addresses, districts, areas and phones; confirm which districts/areas are served. | Required for booking, pricing and public branch information. |
-| **Q-CONF-06** | **External credentials and hosting** | Provide or approve SSLCommerz sandbox/live credentials and callback URLs, Google OAuth credentials, email provider/domain, hosting/domain, backup retention and support expectations. | Payment, login, password reset, deployment and operations depend on these. |
-| **Q-CONF-07** | **Budget and dates** | Confirm budget, demo date, UAT date and launch date. | Needed for the milestone plan and commercial agreement. |
-| **Q-CONF-08** | **Legal, retention and compliance** | Provide or approve privacy policy, terms, refund policy, data-retention periods, applicable compliance requirements and any data-residency restriction. | Customer data, payment records and public tracking have legal implications. |
+| ID | Item to confirm | What the client must provide | Why it matters | Status |
+| --- | --- | --- | --- | --- |
+| **Q-CONF-01** | **Pricing rules, Dhaka boundary and weight limits** | Confirm the brief’s base rates (৳60 Dhaka-to-Dhaka up to 1 kg, ৳120 otherwise up to 1 kg, +৳20 per extra kg) remain current; define exactly what “Dhaka” means; set minimum and maximum accepted weight. | The ৳60/৳120 decision depends on the Dhaka boundary; acceptance limits affect booking validation. | CLIENT CONFIRMATION REQUIRED |
+| **Q-CONF-02** | **VAT, SSLCommerz fee and COD/return charges** | Confirm whether prices include VAT; who bears the gateway fee; whether a COD handling fee applies; what return/redelivery charge applies. | Affects the amount charged, refunds and accounting. | CLIENT CONFIRMATION REQUIRED |
+| **Q-CONF-03** | **COD limits, sender payout and cash-holding policy** | Set minimum/maximum COD amount; confirm sender payout schedule/method (paid manually outside the app); confirm branch cash-holding/remittance limits. | Prevents invalid COD bookings and clarifies the manual cash process. | CLIENT CONFIRMATION REQUIRED |
+| **Q-CONF-04** | **Refund policy and cancellation charges** | Define refunds by cancellation stage, any cancellation fee, who approves refunds, and whether the gateway fee is retained. | Paid cancellations and late payments need a consistent financial outcome. | CLIENT CONFIRMATION REQUIRED |
+| **Q-CONF-05** | **Branch service coverage and branch data** | Provide the real branch list with codes, names, addresses, districts, areas and phones; confirm which districts/areas are served. | Required for booking, pricing and public branch information. | CLIENT CONFIRMATION REQUIRED |
+| **Q-CONF-06** | **External credentials and hosting** | Provide or approve SSLCommerz sandbox/live credentials and callback URLs, Google OAuth credentials, email provider/domain, hosting/domain, backup retention and support expectations. | Payment, login, password reset, deployment and operations depend on these. | CLIENT CONFIRMATION REQUIRED |
+| **Q-CONF-07** | **Budget and dates** | Confirm budget, demo date, UAT date and launch date. | Needed for the milestone plan and commercial agreement. | CLIENT CONFIRMATION REQUIRED |
+| **Q-CONF-08** | **Legal, retention and compliance** | Provide or approve privacy policy, terms, refund policy, data-retention periods, applicable compliance requirements and any data-residency restriction. | Customer data, payment records and public tracking have legal implications. | CLIENT CONFIRMATION REQUIRED |
 
 **Rule:** no new feature or business rule should be invented to fill these gaps. Until answered, the related part of the system stays configurable or unlaunched.
 

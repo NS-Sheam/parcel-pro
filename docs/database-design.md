@@ -115,7 +115,7 @@ No branch is deleted. Deactivation is a status change guarded by the parcel-cust
 | `tracking_histories` | Immutable parcel events and status transitions. | TRK-01–TRK-05, BR-TRK-01–BR-TRK-11 |
 | `payments` | Each online SSLCommerz payment attempt. | PAY-01–PAY-10 |
 | `cod_transactions` | Expected, collected, remitted and reconciliation facts for COD. | PAY-07, OPS-07, ADM-06, BR-COD-01–BR-COD-18 |
-| `financial_adjustments` | Manual refunds and manual additional-charge adjustments. | PAY-09, ADM-07, BR-PRC-10, BR-PAY-15–BR-PAY-18 |
+| `financial_adjustments` | Manual prepaid refunds and manual prepaid additional charges, including a pre-dispatch weight difference. | PAY-09, ADM-07, BR-PRC-10, BR-PAY-15–BR-PAY-18 |
 | `audit_logs` | Append-only administrative and financial audit trail. | ADM-09, NFR-SEC-07, BR-AUD-01–BR-AUD-04 |
 
 ### 3.2 Suggested versus final names
@@ -129,7 +129,7 @@ No branch is deleted. Deactivation is a status change guarded by the parcel-cust
 | `payments` | `payments` | Kept. Each document is one payment attempt, not a single mutable payment row. |
 | `cod_transactions` | `cod_transactions` | Kept. One record per COD parcel. |
 | — | `pricing_rules` | Required for versioned pricing and per-booking snapshots. |
-| — | `financial_adjustments` | Required for manual refunds and any audited weight-difference adjustment. |
+| — | `financial_adjustments` | Required for manual prepaid refunds and any audited prepaid weight-difference charge. COD amount revisions stay on the COD record. |
 | — | `audit_logs` | Required for audited Admin and financial actions. |
 | — | `accounts`, `sessions`, `verifications` | Managed by Better Auth; not reimplemented by the application. |
 
@@ -139,7 +139,7 @@ No branch is deleted. Deactivation is a status change guarded by the parcel-cust
 | --- | --- |
 | `districts` | Bangladesh’s district list is static reference data. It can live in validated configuration until a real reference-data requirement appears. |
 | `operators` | Operators are `users` with `role: OPERATOR` and one `branchId`. A separate collection would duplicate identity. |
-| `refunds` | Manual refunds are a typed `financial_adjustments` record. This also covers the audited weight-difference adjustment without adding a second financial collection. |
+| `refunds` | Manual prepaid refunds are a typed `financial_adjustments` record. A COD amount change is not a refund; it is an audited revision on `cod_transactions`. |
 | `idempotency_keys` | Booking and payment idempotency keys are unique fields on `parcels` and `payments`. |
 | `counters` | Parcel event sequence is maintained on the parcel and enforced by a unique compound index. |
 | `notifications` | SMS and email status notifications are out of scope. |
@@ -304,7 +304,8 @@ No branch is deleted. Deactivation is a status change guarded by the parcel-cust
 
 - `branchCode` is unique and immutable after creation unless an audited Admin correction is approved. Keeping it stable protects historical references.
 - `district` must be a valid Bangladesh district.
-- A branch cannot be deactivated while it is the `currentCustodyBranchId` of a non-terminal parcel or the `destinationBranchId` of an `IN_TRANSIT` parcel. The service must check both before setting `isActive: false`.
+- A branch cannot be deactivated while it is the `originBranchId`, `destinationBranchId` or `currentCustodyBranchId` of any non-terminal parcel. The service must check all three before setting `isActive: false`.
+- A branch cannot be deactivated while an `ACTIVE` operator is assigned to it. Admin must reassign, suspend or deactivate those operators first.
 - Deactivation never deletes the branch or rewrites parcel history.
 - `deactivatedByUserId` is required when `isActive` is `false`.
 
@@ -400,7 +401,7 @@ No branch is deleted. Deactivation is a status change guarded by the parcel-cust
 | `verifiedWeightGrams` | Number (integer) | No | `null` | Set by branch staff before dispatch; positive. |
 | `chargeableWeightGrams` | Number (integer) | Yes | — | Current weight used for operational charge checks; starts as declared. A pre-dispatch correction is audited and does not rewrite the original pricing snapshot. |
 | `paymentMethod` | String enum | Yes | — | `PREPAID` or `COD`. Immutable after booking. |
-| `deliveryChargePoisha` | Number (integer) | Yes | — | Original booking charge snapshot; non-negative and immutable. A pre-dispatch weight difference is recorded separately in `financial_adjustments`, never by editing this field. |
+| `deliveryChargePoisha` | Number (integer) | Yes | — | Original booking charge snapshot; non-negative and immutable. A pre-dispatch weight difference never edits this field: prepaid differences use `financial_adjustments`; COD differences revise the COD expected collection. |
 | `pricingSnapshot` | Object | Yes | — | Immutable calculation snapshot. |
 | `pricingSnapshot.pricingRuleId` | ObjectId → `pricing_rules` | Yes | — | Rule used at booking. |
 | `pricingSnapshot.version` | Number | Yes | — | Pricing rule version. |
@@ -443,13 +444,13 @@ No branch is deleted. Deactivation is a status change guarded by the parcel-cust
 - `originBranchId` and `destinationBranchId` are required, must exist and must be active at booking.
 - `currentCustodyBranchId` may only be set to the origin, destination or a branch that has received the parcel through an allowed transition.
 - `declaredWeightGrams` and `chargeableWeightGrams` must be positive; `verifiedWeightGrams` is optional but positive when present.
-- `chargeableWeightGrams` starts equal to `declaredWeightGrams`. A pre-dispatch correction creates an audited adjustment and updates the snapshot only through the approved service path.
+- `chargeableWeightGrams` starts equal to `declaredWeightGrams`. A pre-dispatch verification sets `verifiedWeightGrams` and updates `chargeableWeightGrams`; it never edits `deliveryChargePoisha` or `pricingSnapshot`. The resulting money difference is recorded on the prepaid or COD path described in §9.5 and §10.2.
 - `paymentMethod` is immutable after booking.
 - `deliveryChargePoisha` and `pricingSnapshot.totalDeliveryChargePoisha` must match and be non-negative integers.
 - `paymentMethod: PREPAID` requires `codAmountPoisha: 0` and `paymentStatus` in `UNPAID`, `PAID`, `PARTIALLY_REFUNDED` or `REFUNDED`.
 - `paymentMethod: COD` requires `codAmountPoisha >= 0` and `paymentStatus: NOT_APPLICABLE`.
 - `status` must be one of the approved states. Terminal states are `DELIVERED`, `RETURN_TO_SENDER` and `CANCELLED`.
-- A prepaid parcel cannot move from `RECEIVED_AT_ORIGIN` to `IN_TRANSIT` or `OUT_FOR_DELIVERY` unless `paymentStatus: PAID`.
+- A prepaid parcel cannot move from `RECEIVED_AT_ORIGIN` to `IN_TRANSIT` or `OUT_FOR_DELIVERY` unless net prepaid paid (successful payment plus completed additional charges minus non-cancelled refunds) covers the effective delivery charge and no `financial_adjustments` record for the parcel is an `ADDITIONAL_CHARGE` still in `RECORDED` status.
 - A COD parcel cannot move to `DELIVERED` unless its `cod_transactions` record is `COLLECTED` with `collectedAmountPoisha` equal to `expectedCollectionPoisha`.
 - `deliveryAttemptCount` cannot exceed 3.
 - `cancellation.reason` and `cancellation.byUserId` are required when `status: CANCELLED`.
@@ -548,7 +549,7 @@ No branch is deleted. Deactivation is a status change guarded by the parcel-cust
 | `customerId` | ObjectId → `users` | Yes | — | Paying customer; must own the parcel. |
 | `attemptNumber` | Number (integer) | Yes | — | Starts at 1; unique per parcel. |
 | `provider` | String | Yes | `SSLCOMMERZ` | Fixed in Phase 1. |
-| `purpose` | String | Yes | `DELIVERY_CHARGE` | Fixed in Phase 1. Additional-charge collection is handled by `financial_adjustments`, not a second online charge. |
+| `purpose` | String | Yes | `DELIVERY_CHARGE` | Fixed in Phase 1. A prepaid weight-difference charge is a manual `financial_adjustments` record, not a second online charge. |
 | `amountPoisha` | Number (integer) | Yes | — | Must equal the parcel’s `deliveryChargePoisha` at initiation. Positive integer. |
 | `currency` | String | Yes | `BDT` | Fixed in Phase 1. |
 | `status` | String enum | Yes | `INITIATED` | `INITIATED`, `PENDING`, `SUCCESS`, `FAILED`, `CANCELLED`, `EXPIRED`. |
@@ -590,7 +591,7 @@ No branch is deleted. Deactivation is a status change guarded by the parcel-cust
 
 - Many payment attempts belong to one parcel.
 - Many payment attempts belong to one customer.
-- One successful payment may have many `financial_adjustments` (refunds or additional charges recorded against it).
+- One successful payment may have many `financial_adjustments` refunds. A prepaid additional charge is not linked to a payment.
 - Payment success does not itself change parcel status.
 
 ---
@@ -604,10 +605,10 @@ No branch is deleted. Deactivation is a status change guarded by the parcel-cust
 | `_id` | ObjectId | Yes | Generated | Primary key. |
 | `parcelId` | ObjectId → `parcels` | Yes | — | Unique; one COD record per parcel. |
 | `branchId` | ObjectId → `branches` | Yes | — | Destination branch responsible for collection and remittance. |
-| `expectedDeliveryChargePoisha` | Number (integer) | Yes | — | Effective delivery charge expected at collection. It equals the parcel’s original charge plus any approved pre-dispatch adjustment; the original booking charge remains in `parcels.pricingSnapshot`. |
-| `expectedCodAmountPoisha` | Number (integer) | Yes | — | Snapshot of the customer-entered COD amount. |
-| `expectedCollectionPoisha` | Number (integer) | Yes | — | Must equal delivery charge plus COD amount. |
-| `collectedAmountPoisha` | Number (integer) | Yes | `0` | Recorded at delivery. Must equal expected for a successful COD delivery. |
+| `expectedDeliveryChargePoisha` | Number (integer) | Yes | — | Effective delivery charge expected at collection. Starts at the parcel’s immutable booking charge and may be revised only before dispatch through the audited weight-adjustment path. The original booking charge remains in `parcels.pricingSnapshot`. |
+| `expectedCodAmountPoisha` | Number (integer) | Yes | — | Snapshot of the customer-entered COD amount; immutable. |
+| `expectedCollectionPoisha` | Number (integer) | Yes | — | Must equal the current `expectedDeliveryChargePoisha` plus `expectedCodAmountPoisha`. |
+| `collectedAmountPoisha` | Number (integer) | Yes | `0` | Recorded at delivery. Must equal the current expected collection for a successful COD delivery. |
 | `collectedByUserId` | ObjectId → `users` | No | `null` | Destination operator who recorded collection. |
 | `collectedAt` | Date | No | `null` | Server timestamp. |
 | `status` | String enum | Yes | `PENDING` | `PENDING`, `COLLECTED`, `REMITTED`, `RECONCILED`, `DISCREPANCY`, `CANCELLED`. |
@@ -615,10 +616,13 @@ No branch is deleted. Deactivation is a status change guarded by the parcel-cust
 | `remittedAt` | Date | No | `null` | When remittance was recorded. |
 | `remittedByUserId` | ObjectId → `users` | No | `null` | Admin or authorised staff who recorded remittance. |
 | `reconciliationStatus` | String enum | Yes | `PENDING` | `PENDING`, `MATCHED`, `DISCREPANCY`, `RESOLVED`. |
-| `adjustments` | Array of Object | Yes | `[]` | Append-only audited corrections. |
-| `adjustments.amountPoisha` | Number (integer) | Conditional | — | Signed or positive depending on correction type; document the direction in `reason`. |
+| `adjustments` | Array of Object | Yes | `[]` | Append-only pre-dispatch revisions to the expected collection caused by a verified weight difference. |
+| `adjustments.previousExpectedCollectionPoisha` | Number (integer) | Conditional | — | Expected collection before this revision. |
+| `adjustments.newExpectedCollectionPoisha` | Number (integer) | Conditional | — | Expected collection after this revision. |
+| `adjustments.differencePoisha` | Number (integer) | Conditional | — | Signed difference (`new` minus `previous`); never zero. |
+| `adjustments.verifiedWeightGrams` | Number (integer) | Conditional | — | Verified weight that justified the revision. |
 | `adjustments.reason` | String | Conditional | — | Required for every adjustment. |
-| `adjustments.adjustedByUserId` | ObjectId → `users` | Conditional | — | Admin who made the correction. |
+| `adjustments.adjustedByUserId` | ObjectId → `users` | Conditional | — | Admin or authorised staff who made the correction. |
 | `adjustments.adjustedAt` | Date | Conditional | — | UTC. |
 | `createdAt` | Date | Yes | Now | UTC. |
 | `updatedAt` | Date | Yes | Now | UTC. |
@@ -627,12 +631,14 @@ No branch is deleted. Deactivation is a status change guarded by the parcel-cust
 
 - Only COD parcels have a `cod_transactions` record.
 - `expectedCollectionPoisha` must equal `expectedDeliveryChargePoisha + expectedCodAmountPoisha`.
-- `collectedAmountPoisha` must be a non-negative integer. For a delivery to complete, it must equal `expectedCollectionPoisha`.
+- `expectedDeliveryChargePoisha` may change only before the parcel leaves origin custody (before `IN_TRANSIT` or `OUT_FOR_DELIVERY`) and only through the audited weight-adjustment path in §10.2. It is never negative.
+- `expectedCodAmountPoisha` is immutable after booking.
+- `collectedAmountPoisha` must be a non-negative integer. For a delivery to complete, it must equal the current `expectedCollectionPoisha`.
 - A short or unrecorded collection blocks `DELIVERED` at the service layer.
 - `collectedByUserId` is required when `status` moves to `COLLECTED`.
 - `branchId` must be the destination branch or the branch that actually collected the cash.
 - `status` and `reconciliationStatus` are separate: collection status describes the cash event; reconciliation describes the later handover check.
-- `adjustments` are append-only. Admin corrections do not overwrite `collectedAmountPoisha`.
+- `adjustments` are append-only and allowed only before dispatch. They never rewrite `collectedAmountPoisha`, `remittedAmountPoisha` or the original booking snapshot. Each entry records the previous and new expected collection, the verified weight, a reason and the actor.
 - A cancelled or returned parcel’s COD record becomes `CANCELLED`; no collection is expected.
 - Sender payout is not represented as a payment or transfer in the application. It is manual outside the app.
 
@@ -656,17 +662,18 @@ No branch is deleted. Deactivation is a status change guarded by the parcel-cust
 
 ### 4.11 `financial_adjustments`
 
-**Purpose:** manual refunds and manual additional-charge adjustments. A refund is a `type: REFUND` record; a weight-difference additional charge is a `type: ADDITIONAL_CHARGE` record. This keeps money corrections in one auditable place without inventing a second online payment flow.
+**Purpose:** manual prepaid money corrections. A refund is a `type: REFUND` record; a pre-dispatch weight-difference charge on a prepaid parcel is a `type: ADDITIONAL_CHARGE` record. COD expected-collection revisions are not recorded here; they stay on `cod_transactions` so there is only one source of truth for the cash the receiver must pay.
 
 | Field | Type | Required | Default | Validation and notes |
 | --- | --- | --- | --- | --- |
 | `_id` | ObjectId | Yes | Generated | Primary key. |
 | `parcelId` | ObjectId → `parcels` | Yes | — | Parcel affected. |
-| `paymentId` | ObjectId → `payments` | No | `null` | Successful payment for a refund; `null` for a manual additional charge. |
+| `paymentId` | ObjectId → `payments` | Conditional | `null` | Required for a `REFUND`; must be `null` for an `ADDITIONAL_CHARGE`. |
 | `customerId` | ObjectId → `users` | Yes | — | Customer affected. |
 | `type` | String enum | Yes | — | `REFUND`, `ADDITIONAL_CHARGE`. |
 | `amountPoisha` | Number (integer) | Yes | — | Positive integer. Direction is determined by `type`. |
 | `currency` | String | Yes | `BDT` | Fixed in Phase 1. |
+| `verifiedWeightGrams` | Number (integer) | No | `null` | Verified weight that justified an `ADDITIONAL_CHARGE`; null for a refund. |
 | `reason` | String | Yes | — | 3–500 characters. Required for audit and customer visibility. |
 | `status` | String enum | Yes | `RECORDED` | `RECORDED`, `COMPLETED`, `CANCELLED`. |
 | `method` | String | Yes | `MANUAL` | No automated gateway refund in Phase 1. |
@@ -681,10 +688,13 @@ No branch is deleted. Deactivation is a status change guarded by the parcel-cust
 **Validation rules**
 
 - `amountPoisha` must be a positive integer.
-- A `REFUND` must reference a `SUCCESS` payment and belong to the same parcel/customer.
+- A `REFUND` must reference a `SUCCESS` payment and belong to the same parcel/customer. `paymentId` is required.
 - The sum of non-cancelled refunds for a payment cannot exceed that payment’s `amountPoisha`.
-- An `ADDITIONAL_CHARGE` is allowed only before dispatch and only when a verified weight difference justifies it. It requires a reason and an audit log entry.
+- An `ADDITIONAL_CHARGE` is allowed only for a prepaid parcel, only before dispatch, and only when a verified weight difference justifies it. `paymentId` must be null. It requires a reason, the verified weight and an audit log entry.
+- An `ADDITIONAL_CHARGE` starts as `RECORDED` and becomes `COMPLETED` only when the additional amount has been manually collected and a reference recorded. A parcel cannot dispatch while an `ADDITIONAL_CHARGE` is still `RECORDED`.
+- A prepaid refund caused by an over-declared weight is a `REFUND`. It does not block dispatch; the customer is owed the difference.
 - Manual additional charges are recorded, not collected through SSLCommerz. A second online payment flow is not included unless the client approves it.
+- COD weight differences revise `cod_transactions.expectedDeliveryChargePoisha` and `expectedCollectionPoisha`; they are never recorded as a `REFUND` or `ADDITIONAL_CHARGE` here.
 - Refunds are visible to the customer and Admin; additional charges are internal financial records.
 - No hard delete. Cancellation of an adjustment is a status change with an audit entry.
 
@@ -693,6 +703,7 @@ No branch is deleted. Deactivation is a status change guarded by the parcel-cust
 | Index | Type | Purpose |
 | --- | --- | --- |
 | `{ parcelId: 1, createdAt: -1 }` | Compound | Parcel financial history. |
+| `{ parcelId: 1, type: 1, status: 1 }` | Compound | Outstanding prepaid additional-charge dispatch guard. |
 | `{ paymentId: 1 }` | Single-field, partial on non-null | Refunds against a payment. |
 | `{ customerId: 1, createdAt: -1 }` | Compound | Customer payment/refund history. |
 | `{ type: 1, status: 1, createdAt: -1 }` | Compound | Admin reconciliation and reporting. |
@@ -763,7 +774,7 @@ No branch is deleted. Deactivation is a status change guarded by the parcel-cust
 | Parcel → Tracking history | 1 : N | Append-only events. |
 | Parcel → Payment | 1 : N | Each document is an attempt; at most one success. |
 | Parcel → COD transaction | 1 : 0..1 | Only COD parcels; one record. |
-| Parcel → Financial adjustment | 1 : N | Manual refunds and additional charges. |
+| Parcel → Financial adjustment | 1 : N | Manual prepaid refunds and additional charges. |
 | Payment → Financial adjustment | 1 : N | Refunds may reference the successful payment. |
 | User → Audit log | 1 : N | Actor attribution; system actions have no user. |
 
@@ -793,8 +804,8 @@ The Mermaid ER diagram is in `docs/erd.md`.
 | --- | --- | --- | --- | --- |
 | T-01 | `BOOKED` → `RECEIVED_AT_ORIGIN` | Origin operator | Operator’s branch = `originBranchId`; parcel exists and is not cancelled. | Set `currentCustodyBranchId` to origin; set `receivedAtOriginAt`; append event. |
 | T-02 | `BOOKED` → `CANCELLED` | Customer owner or Admin | Parcel is still `BOOKED`; customer owns it or actor is Admin; reason supplied. | Set `cancelledAt`, `cancellation`; append event. |
-| T-03 | `RECEIVED_AT_ORIGIN` → `IN_TRANSIT` | Origin operator | Operator’s branch = origin; origin ≠ destination; prepaid `paymentStatus: PAID` where applicable. | Set `dispatchedAt`; append event. |
-| T-04 | `RECEIVED_AT_ORIGIN` → `OUT_FOR_DELIVERY` | Origin operator | Origin = destination; prepaid `paymentStatus: PAID` where applicable. | Set `outForDeliveryAt`, `outForDeliveryByUserId`; append event. |
+| T-03 | `RECEIVED_AT_ORIGIN` → `IN_TRANSIT` | Origin operator | Operator’s branch = origin; origin ≠ destination; prepaid payment covers the effective charge with no `ADDITIONAL_CHARGE` still `RECORDED` where applicable. | Set `dispatchedAt`; append event. |
+| T-04 | `RECEIVED_AT_ORIGIN` → `OUT_FOR_DELIVERY` | Origin operator | Origin = destination; prepaid payment covers the effective charge with no `ADDITIONAL_CHARGE` still `RECORDED` where applicable. | Set `outForDeliveryAt`, `outForDeliveryByUserId`; append event. |
 | T-05 | `IN_TRANSIT` → `RECEIVED_AT_DESTINATION` | Destination operator | Operator’s branch = `destinationBranchId`. | Set `currentCustodyBranchId` to destination; set `receivedAtDestinationAt`; append event. |
 | T-06 | `RECEIVED_AT_DESTINATION` → `OUT_FOR_DELIVERY` | Destination operator | Operator’s branch = destination or current custody. | Set `outForDeliveryAt`, `outForDeliveryByUserId`; append event. |
 | T-07 | `OUT_FOR_DELIVERY` → `DELIVERED` | Destination operator | Receiver name supplied; for COD, full collection recorded. | Set `deliveredAt`; set custody to `null`; set COD `COLLECTED`; append event. |
@@ -810,7 +821,7 @@ The Mermaid ER diagram is in `docs/erd.md`.
 - Any reverse transition.
 - Skipping `RECEIVED_AT_ORIGIN`.
 - Moving to `IN_TRANSIT` when origin equals destination.
-- Dispatching a prepaid parcel without `paymentStatus: PAID`.
+- Dispatching a prepaid parcel without a successful payment that covers the effective charge.
 - Delivering a COD parcel without a full `COLLECTED` record.
 - A customer cancelling after origin receipt.
 - An operator cancelling a parcel.
@@ -910,12 +921,7 @@ This supports the approved views: booked here, destined here, incoming and at br
 
 ### 8.3 Branch deactivation guard
 
-A branch cannot be deactivated while:
-
-- it is the `currentCustodyBranchId` of any non-terminal parcel; or
-- it is the `destinationBranchId` of any parcel in `IN_TRANSIT`.
-
-Admin must resolve or reassign those parcels first. Deactivation is audited and never deletes the branch.
+A branch cannot be deactivated while it is the `originBranchId`, `destinationBranchId` or `currentCustodyBranchId` of any non-terminal parcel, or while an `ACTIVE` operator is assigned to it. Admin must resolve the parcels and reassign, suspend or deactivate the operators first. Deactivation is audited and never deletes the branch.
 
 ### 8.4 Customer and public scope
 
@@ -949,7 +955,7 @@ Admin must resolve or reassign those parcels first. Deactivation is audited and 
 
 ### 9.3 Dispatch and expiry
 
-11. Dispatch from `RECEIVED_AT_ORIGIN` requires `paymentStatus: PAID`.
+11. Dispatch from `RECEIVED_AT_ORIGIN` requires net prepaid paid to cover the effective delivery charge, with no outstanding add-on charge.
 12. An unpaid prepaid booking may expire after 24 hours only while it is still `BOOKED` and has not been received. Expiry sets `CANCELLED` and appends a system event.
 13. Once the parcel is physically received, an unpaid booking must be resolved by Admin rather than silently expired.
 14. A payment success after cancellation or a terminal state is recorded as `SUCCESS` with `reconciliationStatus: REQUIRED`; it does not change the parcel status.
@@ -960,10 +966,21 @@ Admin must resolve or reassign those parcels first. Deactivation is audited and 
 16. The system updates `parcels.paymentStatus` to `PARTIALLY_REFUNDED` or `REFUNDED` based on the recorded refund total.
 17. No automated gateway refund is implemented. Gateway settlement is reconciled manually.
 
-### 9.5 Invariants
+### 9.5 Pre-dispatch weight difference (prepaid)
+
+1. Origin staff record `verifiedWeightGrams` and set `chargeableWeightGrams` before dispatch. The booking charge and `pricingSnapshot` are never edited.
+2. The server calculates the charge for the verified weight using the **same pricing rule version** recorded in the parcel snapshot.
+3. If the charge is higher, Admin or authorised staff record a `financial_adjustments` document with `type: ADDITIONAL_CHARGE`, the difference, the verified weight and a reason.
+4. Staff collect the difference manually and mark the adjustment `COMPLETED` with a reference. The parcel cannot dispatch while the adjustment is still `RECORDED`.
+5. If the charge is lower, Admin records a `REFUND` for the difference. The refund is manual and does not block dispatch.
+6. Every decision is audit-logged. The original online charge remains the `payments` record; there is no second SSLCommerz attempt.
+
+### 9.6 Invariants
 
 - At most one successful payment per parcel, enforced by a partial unique index.
-- A prepaid parcel cannot be dispatched unpaid.
+- A prepaid parcel cannot be dispatched without a successful payment that covers the effective charge.
+- A fully refunded prepaid parcel cannot dispatch.
+- A prepaid parcel cannot dispatch with an `ADDITIONAL_CHARGE` still in `RECORDED`.
 - A paid parcel is never charged again through a second online attempt.
 - Card data is never stored.
 - Payment success alone never changes parcel status.
@@ -983,33 +1000,42 @@ Admin must resolve or reassign those parcels first. Deactivation is audited and 
    - `status: PENDING`;
    - `reconciliationStatus: PENDING`.
 
-### 10.2 Delivery
+### 10.2 Pre-dispatch weight difference (COD)
 
-4. Destination operator marks the parcel `OUT_FOR_DELIVERY`.
-5. At delivery, the operator records the cash collected.
-6. The server requires `collectedAmountPoisha === expectedCollectionPoisha`. No partial COD.
-7. On success, the server atomically:
+4. Origin staff record `verifiedWeightGrams` and set `chargeableWeightGrams` before dispatch. The booking charge and `pricingSnapshot` are never edited.
+5. The server calculates the charge for the verified weight using the **same pricing rule version** recorded in the parcel snapshot.
+6. If the charge differs, Admin or authorised staff append a `cod_transactions.adjustments` entry with the previous and new expected collection, the difference, the verified weight, a reason, the actor and the timestamp. They then update `expectedDeliveryChargePoisha` and `expectedCollectionPoisha` to the new values.
+7. `expectedCodAmountPoisha` never changes. The revision is allowed only before the parcel leaves origin custody; after dispatch the expected collection is fixed. The customer-facing tracking view shows that the payable amount was updated, not the internal reason.
+8. Every decision is audit-logged. There is no separate refund or additional-charge record for a COD weight difference.
+
+### 10.3 Delivery
+
+9. Destination operator marks the parcel `OUT_FOR_DELIVERY`.
+10. At delivery, the operator records the cash collected.
+11. The server requires `collectedAmountPoisha === expectedCollectionPoisha`. No partial COD.
+12. On success, the server atomically:
    - sets `cod_transactions.status: COLLECTED`, `collectedAmountPoisha`, `collectedByUserId`, `collectedAt`;
    - sets `parcels.status: DELIVERED`, `deliveredAt`, `currentCustodyBranchId: null`;
    - appends the delivery event.
-8. If the amount is short or missing, delivery is rejected. A discrepancy is an explicit Admin-controlled state, not a silent edit.
+13. If the amount is short or missing, delivery is rejected. A discrepancy is an explicit Admin-controlled state, not a silent edit.
 
-### 10.3 Remittance and reconciliation
+### 10.4 Remittance and reconciliation
 
-9. Admin or authorised staff records `remittedAmountPoisha`, `remittedAt` and `remittedByUserId`.
-10. `reconciliationStatus` moves to `MATCHED`, `DISCREPANCY` or `RESOLVED`.
-11. Corrections are append-only `adjustments` with a reason, actor and timestamp; the original collected amount is never overwritten.
-12. Sender payout is manual outside the application and is not modelled as a transfer.
+14. Admin or authorised staff records `remittedAmountPoisha`, `remittedAt` and `remittedByUserId`.
+15. `reconciliationStatus` moves to `MATCHED`, `DISCREPANCY` or `RESOLVED`.
+16. Corrections are append-only `adjustments` with a reason, actor and timestamp; the original collected amount is never overwritten.
+17. Sender payout is manual outside the application and is not modelled as a transfer.
 
-### 10.4 Cancellation and return
+### 10.5 Cancellation and return
 
-13. If a COD parcel is cancelled or returned before delivery, `cod_transactions.status` becomes `CANCELLED`; no collection is expected.
-14. A returned parcel is terminal and cannot later be delivered.
+18. If a COD parcel is cancelled or returned before delivery, `cod_transactions.status` becomes `CANCELLED`; no collection is expected.
+19. A returned parcel is terminal and cannot later be delivered.
 
-### 10.5 Invariants
+### 10.6 Invariants
 
 - Exactly one `cod_transactions` record per COD parcel.
 - No `cod_transactions` record for a prepaid parcel.
+- The expected collection is fixed once the parcel leaves origin custody.
 - Delivery is blocked unless the full expected amount is recorded.
 - COD expected, collected and remitted values are separate fields.
 - Admin corrections are audited and append-only.
@@ -1097,8 +1123,11 @@ MongoDB does not enforce foreign keys. The application must:
 
 - All money fields are integer poisha. There are no floating-point amounts.
 - All weight fields are integer grams. Pricing converts grams to kilograms and uses `ceil` for partial kilograms.
+- The **effective delivery charge** is derived, not stored: it is the charge for `chargeableWeightGrams` calculated with the parcel’s pricing rule version. Before weight verification it equals the booking charge.
+- The **net prepaid paid** amount is derived: the successful payment plus completed `ADDITIONAL_CHARGE` amounts minus non-cancelled `REFUND` amounts.
+- A prepaid parcel may dispatch only when net prepaid paid covers the effective delivery charge and no `ADDITIONAL_CHARGE` is still `RECORDED`.
 - `expectedCollectionPoisha` is always `expectedDeliveryChargePoisha + expectedCodAmountPoisha`.
-- Refund and adjustment totals are computed from append-only records, not by mutating the original payment or COD amount.
+- Refund and adjustment totals are computed from append-only records, not by mutating the original payment, the original COD amount, or a collected/remitted total. A COD expected-collection revision is an append-only adjustment that may change only the expected fields before dispatch.
 
 ---
 
@@ -1168,7 +1197,7 @@ If the existing database contains branch documents:
 | DB-ASM-01 | `users` is the canonical Better Auth user collection, extended with `role`, `status`, `branchId` and profile fields. | Avoids duplicate identity records. | Proposed; verify in Phase 1 spike. |
 | DB-ASM-02 | Better Auth is configured to use ObjectId-compatible identifiers for `users`, `accounts`, `sessions` and `verifications`. | Keeps references consistent with the rest of the schema. | Proposed; verify installed Better Auth behaviour. |
 | DB-ASM-03 | Money is stored as integer poisha; weight as integer grams. | Prevents rounding errors and ambiguity. | Proposed. |
-| DB-ASM-04 | `payments` stores online prepaid attempts only. Manual additional charges and refunds live in `financial_adjustments`. | Preserves “one successful online payment” and avoids a second gateway flow. | Proposed; needs approval. |
+| DB-ASM-04 | `payments` stores online prepaid attempts only. Manual prepaid additional charges and refunds live in `financial_adjustments`; COD expected-collection revisions live on `cod_transactions`. | Preserves “one successful online payment” and avoids a second gateway flow. | Proposed; needs approval. |
 | DB-ASM-05 | A COD parcel gets its `cod_transactions` record at booking, not at delivery. | Makes expected COD visible immediately and enforces one record per parcel. | Proposed. |
 | DB-ASM-06 | No separate branch-assignment-history collection. Current `branchId`, audit logs and event snapshots preserve history. | Keeps the design small. | Proposed. |
 | DB-ASM-07 | Cancellation physical return is tracked in `parcels.cancellation` and a `CANCELLATION_RETURN_COMPLETED` event, not as a new parcel status. | Preserves the approved terminal `CANCELLED` state. | Proposed. |
@@ -1195,7 +1224,7 @@ If the existing database contains branch documents:
 | --- | --- |
 | Does the deployment support MongoDB transactions? | Confirm the replica-set setup in Phase 1. If not, use the documented compensating design. |
 | Does Better Auth use ObjectId or string identifiers in the installed version? | Verify in the Phase 1 auth spike; configure consistently with `users._id`. |
-| Should `payments` allow a second online payment for a weight adjustment? | No in this design. Record manual additional charges in `financial_adjustments`; revisit only with written approval. |
+| Should `payments` allow a second online payment for a weight adjustment? | No in this design. Prepaid differences are manual `financial_adjustments`; COD differences revise the COD expected collection. Revisit only with written approval. |
 | Should `sessions` use a TTL index? | Yes, for expired sessions only. Revisit if the client requires session audit retention beyond `Q-CONF-08`. |
 | Should `tracking_histories.note` ever be public? | No. Public tracking uses a strict allow-list. |
 | Should receiver phone be indexed? | Yes, for staff lookup. Keep it out of public projections and logs. |
