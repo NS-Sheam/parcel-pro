@@ -118,13 +118,14 @@ api/
 - **Public Registration Lock (`AUTH-03`):** Better Auth signup hooks in Next.js **always** force `role: "CUSTOMER"`, `status: "ACTIVE"`, and `branchId: null`, rejecting or ignoring any client-supplied privilege fields. Staff (`OPERATOR`, `ADMIN`) cannot register publicly.
 - **Staff Onboarding (`AUTH-04`, `ADM-03`):** `OPERATOR` accounts are created solely via the Admin Express endpoint (`POST /api/v1/users/operators`), which inserts the `users` document and creates the credential `accounts` record using Better Auth's compatible password hash format inside a transaction/atomic sequence.
 - **No Stale Session Cache:** Better Auth cookie caching in Next.js must remain disabled (or bypassed by Express) so suspension/deactivation takes effect immediately (`AUTH-07`).
-- **Per-Request Live Verification in Express (`AUTH-07`, `NFR-SEC-04`):**
-  1. `authenticate` extracts the Better Auth session token (via HTTP-only session cookie or `Authorization: Bearer <session_token>` header forwarded by Next.js/browser).
-  2. It verifies the session directly against the shared MongoDB `sessions` collection (`expiresAt > now`).
-  3. It queries the **current** `users` document by `userId` (never trusting cached session claims for `role`, `status`, or `branchId`).
+- **JWT Issuance (`better-auth` `jwt` Plugin):** Better Auth in Next.js exposes `/api/auth/jwks` and issues short-lived asymmetric JWTs (`15m`, `/api/auth/token`) containing `sub`, `email`, and `role`.
+- **Per-Request Live Verification in Express (`jose` JWKS + Live DB Check — `AUTH-07`, `NFR-SEC-04`):**
+  1. `authenticate` extracts the JWT from the `Authorization: Bearer <token>` header.
+  2. It verifies the JWT signature, expiration, issuer (`BETTER_AUTH_URL`), and audience using `jose` (`createRemoteJWKSet` against `BETTER_AUTH_JWKS_URL` + `jwtVerify`).
+  3. Using `payload.sub`, it queries the **current** `users` document in MongoDB (never trusting JWT claims alone for `role`, `status`, or `branchId`).
   4. If the user does not exist or `user.status !== "ACTIVE"` (`SUSPENDED` or `DEACTIVATED`), access is immediately rejected (`401` / `403` with `AUTH_ACCOUNT_INACTIVE`) and remaining sessions are purged from `sessions`.
-  5. If `user.role === "OPERATOR"`, it verifies `user.branchId` is non-null and references an active branch.
-  6. Attaches `req.user = { id, role, status, branchId, email, name }` to the request context.
+  5. If `user.role === "OPERATOR"`, it verifies `user.branchId` is non-null.
+  6. Attaches `req.user = { id, role, status, branchId, email, name, phone, image }` to the request context.
 
 ### 3.2 Role-Based Access Control (RBAC)
 

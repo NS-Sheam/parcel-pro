@@ -1,25 +1,43 @@
 "use client";
 
 import { useState } from "react";
-import { Menu, Package, X } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { LogOut, Menu, Package, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
-  { label: "How It Works", href: "#how-it-works" },
-  { label: "Rates", href: "#rates" },
-  { label: "Branches", href: "#branches" },
-  { label: "Support", href: "#support" },
+  { label: "How It Works", href: "/#how-it-works" },
+  { label: "Rates", href: "/#rates" },
+  { label: "Branches", href: "/#branches" },
+  { label: "Support", href: "/#support" },
 ] as const;
 
 export function Navbar() {
+  const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const { data: session, isPending } = authClient.useSession();
+
+  const handleSignOut = async () => {
+    setIsSigningOut(true);
+    try {
+      await authClient.signOut();
+      setMobileMenuOpen(false);
+      router.refresh();
+    } finally {
+      setIsSigningOut(false);
+    }
+  };
 
   return (
     <header className="sticky top-0 z-50 border-b border-border/80 bg-background/90 backdrop-blur-md">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-8">
-        <a
-          href="#"
+        <Link
+          href="/"
           className="flex items-center gap-2.5 rounded-lg text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-sm">
@@ -33,7 +51,7 @@ export function Navbar() {
               Bangla Express Courier
             </span>
           </span>
-        </a>
+        </Link>
 
         <nav className="hidden items-center gap-7 md:flex" aria-label="Primary">
           {NAV_LINKS.map((link) => (
@@ -48,21 +66,46 @@ export function Navbar() {
         </nav>
 
         <div className="hidden items-center gap-2.5 md:flex">
-          <a
-            href="#tracking"
-            className={cn(buttonVariants({ variant: "outline", size: "lg" }))}
-          >
-            Track Parcel
-          </a>
-          <a
-            href="#rates"
-            className={cn(
-              buttonVariants({ variant: "default", size: "lg" }),
-              "bg-emerald-600 text-white hover:bg-emerald-700"
-            )}
-          >
-            View Rates
-          </a>
+          {!isPending && session?.user ? (
+            <>
+              <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-1.5">
+                <span className="text-sm font-medium text-foreground">
+                  {session.user.name}
+                </span>
+                <Badge variant="secondary" className="text-[10px]">
+                  {session.user.role}
+                </Badge>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                onClick={handleSignOut}
+                disabled={isSigningOut}
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                Sign Out
+              </Button>
+            </>
+          ) : (
+            <>
+              <Link
+                href="/login"
+                className={cn(buttonVariants({ variant: "outline", size: "lg" }))}
+              >
+                Sign In
+              </Link>
+              <Link
+                href="/register"
+                className={cn(
+                  buttonVariants({ variant: "default", size: "lg" }),
+                  "bg-emerald-600 text-white hover:bg-emerald-700"
+                )}
+              >
+                Register
+              </Link>
+            </>
+          )}
         </div>
 
         <Button
@@ -92,23 +135,52 @@ export function Navbar() {
               </a>
             ))}
             <div className="mt-2 flex flex-col gap-2 border-t border-border pt-3">
-              <a
-                href="#tracking"
-                onClick={() => setMobileMenuOpen(false)}
-                className={cn(buttonVariants({ variant: "outline", size: "lg" }), "w-full")}
-              >
-                Track Parcel
-              </a>
-              <a
-                href="#rates"
-                onClick={() => setMobileMenuOpen(false)}
-                className={cn(
-                  buttonVariants({ variant: "default", size: "lg" }),
-                  "w-full bg-emerald-600 text-white hover:bg-emerald-700"
-                )}
-              >
-                View Rates
-              </a>
+              {!isPending && session?.user ? (
+                <>
+                  <div className="flex items-center justify-between rounded-lg border border-border bg-muted/40 px-3 py-2">
+                    <span className="text-sm font-medium text-foreground">
+                      {session.user.name}
+                    </span>
+                    <Badge variant="secondary" className="text-[10px]">
+                      {session.user.role}
+                    </Badge>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="lg"
+                    className="w-full"
+                    onClick={handleSignOut}
+                    disabled={isSigningOut}
+                  >
+                    <LogOut className="h-4 w-4" aria-hidden="true" />
+                    Sign Out
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Link
+                    href="/login"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={cn(
+                      buttonVariants({ variant: "outline", size: "lg" }),
+                      "w-full"
+                    )}
+                  >
+                    Sign In
+                  </Link>
+                  <Link
+                    href="/register"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={cn(
+                      buttonVariants({ variant: "default", size: "lg" }),
+                      "w-full bg-emerald-600 text-white hover:bg-emerald-700"
+                    )}
+                  >
+                    Register
+                  </Link>
+                </>
+              )}
             </div>
           </nav>
         </div>

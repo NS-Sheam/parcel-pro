@@ -35,10 +35,14 @@ const parsePort = (raw: string | undefined, issues: string[]): number => {
   return parsed;
 };
 
-const parseDatabaseUrl = (raw: string | undefined, issues: string[]): string => {
+const parseRequiredSecret = (
+  name: string,
+  raw: string | undefined,
+  issues: string[]
+): string => {
   const value = raw?.trim() ?? '';
   if (!value) {
-    issues.push('DATABASE_URL: is required');
+    issues.push(`${name}: is required`);
   }
   return value;
 };
@@ -69,6 +73,32 @@ const parseCorsOrigins = (
   return origins;
 };
 
+const parseUrlWithFallback = (
+  name: string,
+  raw: string | undefined,
+  fallback: string,
+  nodeEnv: NodeEnv,
+  issues: string[],
+  requireInProd = true
+): string => {
+  const value = raw?.trim() ?? '';
+  if (!value) {
+    if (nodeEnv === 'production' && requireInProd) {
+      issues.push(`${name}: must be explicitly configured in production`);
+      return '';
+    }
+    return fallback;
+  }
+
+  try {
+    new URL(value);
+    return value.replace(/\/+$/, '');
+  } catch {
+    issues.push(`${name}: must be a valid URL`);
+    return fallback;
+  }
+};
+
 const parseTrustProxy = (raw: string | undefined, issues: string[]): boolean => {
   if (!raw || raw.trim() === '') {
     return false;
@@ -85,8 +115,24 @@ const issues: string[] = [];
 
 const NODE_ENV = parseNodeEnv(process.env.NODE_ENV, issues);
 const PORT = parsePort(process.env.PORT, issues);
-const DATABASE_URL = parseDatabaseUrl(process.env.DATABASE_URL, issues);
+const DATABASE_URL = parseRequiredSecret('DATABASE_URL', process.env.DATABASE_URL, issues);
 const CORS_ORIGINS = parseCorsOrigins(process.env.CORS_ORIGINS, NODE_ENV, issues);
+const BETTER_AUTH_URL = parseUrlWithFallback(
+  'BETTER_AUTH_URL',
+  process.env.BETTER_AUTH_URL,
+  'http://localhost:3000',
+  NODE_ENV,
+  issues,
+  true
+);
+const BETTER_AUTH_JWKS_URL = parseUrlWithFallback(
+  'BETTER_AUTH_JWKS_URL',
+  process.env.BETTER_AUTH_JWKS_URL,
+  `${BETTER_AUTH_URL}/api/auth/jwks`,
+  NODE_ENV,
+  issues,
+  false
+);
 const TRUST_PROXY = parseTrustProxy(process.env.TRUST_PROXY, issues);
 
 if (issues.length > 0) {
@@ -98,6 +144,8 @@ export const env = {
   PORT,
   DATABASE_URL,
   CORS_ORIGINS,
+  BETTER_AUTH_URL,
+  BETTER_AUTH_JWKS_URL,
   TRUST_PROXY,
 } as const;
 

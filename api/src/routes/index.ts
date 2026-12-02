@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { AuthRoutes } from '../modules/auth/auth.route';
 import { BranchRoutes } from '../modules/branch/branch.route';
 import { HealthRoutes } from '../modules/health/health.route';
 
@@ -13,6 +14,10 @@ const moduleRoutes: ModuleRoute[] = [
   {
     path: '/health',
     route: HealthRoutes,
+  },
+  {
+    path: '/auth',
+    route: AuthRoutes,
   },
   {
     path: '/branches',
