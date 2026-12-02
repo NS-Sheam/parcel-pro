@@ -119,7 +119,7 @@ Requirement IDs are stable. “Source” cites the client brief or the simplifie
 
 | ID | Requirement | Priority | Notes |
 | --- | --- | --- | --- |
-| **PUB-01** | Landing page introduces the service, shows coverage and active drop-off branches, displays support contact information, and provides a Tracking ID search. | Must | Branch list is sufficient; no map. |
+| **PUB-01** | Landing page introduces the service, shows coverage and active drop-off branches, displays support contact information, and provides a Tracking ID search. | Must | **In progress:** Public landing shell (Navbar, Hero with Tracking ID search input, static sections, Footer) implemented in `web/` with `shadcn/ui`; live branch & tracking API integration pending. |
 | **PUB-02** | Branch map with geographic plotting. | Deferred | Explicitly deferred by the client. A searchable active-branch list satisfies PUB-01. |
 | **PUB-03** | Fee calculator accepts origin branch, destination branch and declared weight, and shows the delivery cost before booking. | Must | Uses the same pricing logic as booking. Pricing details are `Q-CONF-01`. |
 | **PUB-04** | Public tracking page shows current status, event time and broad location to anyone with a Tracking ID. | Must | No names, contact details, full address, payment details, COD amount or internal notes. |
@@ -133,7 +133,7 @@ Requirement IDs are stable. “Source” cites the client brief or the simplifie
 | **AUTH-02** | Customers can optionally sign in with Google when client credentials are available. | Must (conditional) | If credentials are unavailable, email/password remains the launch path. |
 | **AUTH-03** | Only customers can register publicly. Operator and Admin accounts are never created through public signup. | Must | — |
 | **AUTH-04** | Staff log in with accounts created by Admin; there is no public staff signup. | Must | Staff use email and password. |
-| **AUTH-05** | Customers can update their name, phone number and optional profile picture. | Must | Validate image type and size; store securely. |
+| **AUTH-05** | Customers can update their name, phone number and optional profile picture. | Must | Frontend uploads profile images via ImgBB API and submits the resulting HTTPS URL; server validates URL/domain. |
 | **AUTH-06** | Role-based page and API protection prevents a user from reaching another role’s pages by changing a URL. | Must | Enforced server-side. |
 | **AUTH-07** | Suspension, deactivation and role/branch changes take effect immediately, including for an active session. | Must | Check current account status on every request or revoke sessions immediately. |
 | **AUTH-08** | A user can never see or change another person’s data by changing an identifier in a URL or request. | Must | Object-level authorization on every customer and payment resource. |
@@ -145,7 +145,7 @@ Requirement IDs are stable. “Source” cites the client brief or the simplifie
 | **CUS-01** | A customer can book one parcel at a time by choosing origin and destination branches, entering sender/receiver details, declared weight and description, and choosing Prepaid or COD, with the cost shown before confirmation. | Must | One parcel per booking. COD amount is entered by the customer. |
 | **CUS-02** | A customer can view all own parcels, search and filter them, and open the full tracking timeline. | Must | Basic search, filtering, sorting and pagination. |
 | **CUS-03** | A customer can pay for a prepaid booking online, including completing a payment left unfinished, without booking twice. | Must | Booking is created before payment is initiated. Unpaid bookings may expire after 24 hours. |
-| **CUS-04** | A customer can cancel a booking while it is still `BOOKED`. | Must | No cancellation after branch receipt. Refund policy is `Q-CONF-04`. |
+| **CUS-04** | A customer can cancel a booking while it is still `BOOKED` and unpaid. | Must | Customer cancels only before payment (`BOOKED` and `paymentStatus !== 'PAID'`). Refund policy for Admin-side cancellations is `Q-CONF-04`. |
 | **CUS-05** | A customer can see payment history and any pending prepaid bookings. | Must | Included in Phase 1. Pending prepaid means payment is not confirmed. |
 | **CUS-06** | A customer sees only their own parcels, payments and profile data. | Must | Enforced server-side. |
 
@@ -177,7 +177,7 @@ Requirement IDs are stable. “Source” cites the client brief or the simplifie
 | **ADM-07** | Admin can record manual refunds and audited corrections. | Must | No automated gateway refund integration. Refund policy is `Q-CONF-04`. |
 | **ADM-08** | Admin can update delivery pricing and view the price history. | Must | Existing bookings keep their delivery-charge snapshot. |
 | **ADM-09** | Admin can view audit history for actions affecting users, branches, pricing, parcels, payments and COD. | Must | Append-only. |
-| **ADM-10** | Admin can export a simple list to CSV. | Should | Only if simple; not launch-blocking. |
+| **ADM-10** | Admin can export a simple list to CSV. | Excluded | Explicitly excluded by client decision (not required). |
 
 ### 4.6 Payment requirements
 
@@ -339,14 +339,13 @@ Targets are simple launch expectations. Items marked **CLIENT CONFIRMATION REQUI
 | Tracking and audit | TRK-01 through TRK-05 |
 | Non-functional | All NFRs marked Must |
 
-**Count:** 52 Must feature requirements. All Phase 1 business features are Must; ADM-10 (simple CSV export) is the only optional feature. `AUTH-02` (Google login) is conditional on client credentials.
+**Count:** 52 Must feature requirements. All Phase 1 business features are Must; `ADM-10` (simple CSV export) has been explicitly excluded by client decision. `AUTH-02` (Google login) is conditional on client credentials.
 
 ### 6.3 SHOULD requirements
 
 | ID | Requirement | Why optional |
 | --- | --- | --- |
 | **NFR-USA-03** | Accessibility good practice | No formal certification was requested. |
-| ADM-10 | Simple CSV export of a list | Client allows it if simple; not launch-blocking. |
 
 ### 6.4 Deferred / future
 
@@ -618,7 +617,19 @@ These are design traps to avoid. The final schema is a separate approval deliver
 
 ---
 
-## 16. Summary
+## 16. Current Implementation Progress
+
+| Area | Current Status | Notes |
+| --- | --- | --- |
+| **Documentation & Contracts** | **Completed (Draft baseline)** | `docs/requirements.md`, `docs/business-rules.md`, `docs/database-design.md`, `docs/erd.md`, `docs/backend-architecture.md`, `docs/api-design.md`, and `docs/api-endpoints.md` created and aligned. |
+| **Backend Foundation (`api/`)** | **Completed** | Express 5 + TypeScript + Mongoose foundation configured: pure TypeScript `env.ts` validation (no Zod), `db.ts`, `helmet`, allow-listed `cors`, `requestId`, `validateRequest`, `catchAsync`, `sendResponse`, `notFoundHandler`, `globalErrorHandler`, `GET /`, and `GET /api/v1/health`. |
+| **Frontend Foundation & Landing (`web/`)** | **In Progress** | Next.js 16 App Router + Tailwind CSS v4 + `shadcn/ui` (`base-nova`, `button`, `input`, `badge`, `card`, `lucide-react`) initialized; public landing page implemented (`Navbar`, `HeroSection` with Tracking ID search input, static sections, `Footer`). |
+| **Authentication (`Better Auth` + Middleware)** | **Pending** | Better Auth runs in Next.js (`web/`); Express live session/status verification middleware not implemented yet. |
+| **Domain Modules (`user`, `branch` refactor, `pricing`, `parcel`, `tracking`, `payment`, `cod`, `dashboard`)** | **Pending** | Prototype `branch` scaffold exists in `api/src/modules/branch/`; feature implementation awaiting next phase approval. |
+
+---
+
+## 17. Summary
 
 **What is clear.** ParcelPro is a straightforward branch-based courier system: online booking, sender drop-off, direct branch-to-branch movement, destination delivery, prepaid or COD payment, role-scoped operations and public tracking. The simplified answers remove pickup, rider, hub, map, barcode and advanced logistics complexity.
 

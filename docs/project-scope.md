@@ -6,9 +6,9 @@
 | Project | ParcelPro — simple branch-based courier management |
 | Client | Bangla Express Courier Ltd. (fictional, training project) |
 | Source of truth | *ParcelPro Client Project Brief*, v1.0, plus the client’s **Simple Open Questions Answers** |
-| Status | **Draft for client review — simplified Phase 1 baseline** |
-| Phase | Foundation and requirements analysis; no application features implemented |
-| Companion documents | `docs/requirements.md`, `docs/business-rules.md`, `docs/open-questions.md`, `docs/database-design.md`, `docs/erd.md` |
+| Status | **Phase 1 foundation in progress** |
+| Phase | Architecture & API design complete; backend foundation and frontend `shadcn/ui` landing shell implemented |
+| Companion documents | `docs/requirements.md`, `docs/business-rules.md`, `docs/open-questions.md`, `docs/database-design.md`, `docs/erd.md`, `docs/backend-architecture.md`, `docs/api-design.md`, `docs/api-endpoints.md` |
 
 > This document defines what Phase 1 will and will not deliver. It separates **fixed constraints** (the mandated stack), **confirmed scope**, **project defaults**, and the **eight remaining client-confirmation items**. Nothing here authorises implementation of an undefined business rule.
 
@@ -42,7 +42,7 @@ No pickup, rider app, GPS, route optimisation, hub transit, map, barcode hardwar
 ## 3. Scope principles
 
 1. **Keep it simple.** The brief is the baseline; the simplified answers remove enterprise logistics features.
-2. **Must before optional.** All business features are Must; only simple CSV export and accessibility good practice are optional.
+2. **Must before optional.** All business features are Must; `ADM-10` CSV export has been excluded by client decision, leaving only accessibility good practice (`NFR-USA-03`) as Should.
 3. **No invented business policy.** The eight `Q-CONF-*` items stay configurable or unlaunched until answered.
 4. **Security and privacy are launch requirements.** They are not hardening tasks for later.
 5. **Branch isolation is architectural.** It is enforced by a central server-side scope guard, not by hiding buttons.
@@ -87,8 +87,9 @@ No pickup, rider app, GPS, route optimisation, hub transit, map, barcode hardwar
 
 | Item | Condition for inclusion | If deferred |
 | --- | --- | --- |
-| **ADM-10** Simple CSV export of a list | Client confirms it is useful and simple to implement. | The list remains viewable and searchable in the app. |
 | **NFR-USA-03** Accessibility good practice | No formal standard was requested. | Apply good-practice accessibility without certification. |
+
+*(Note: `ADM-10` simple CSV export was explicitly excluded by client decision.)*
 
 No optional item may delay a Must item without a written scope decision.
 
@@ -243,19 +244,13 @@ The workspace contains a starter scaffold. It is **not** a validated foundation 
 
 | Area | Current state | Assessment |
 | --- | --- | --- |
-| `api/` | Express 5 + TypeScript + Mongoose project with a single `branch` module. | Useful spike only. |
-| Branch API | `GET /api/v1/branches`, `POST /api/v1/branches`, `GET /api/v1/branches/:id`. | Incomplete versus requirements. |
-| Branch model | `branchCode`, `name`, `address`, `district`, `area`, `phone`, timestamps. | Missing active status; otherwise close to the agreed simple fields. |
-| Branch routes | No authentication, authorization, validation, pagination or search. | Not safe for production. |
-| Branch controller | Creates with `req.body` directly; returns HTTP 200 on create. | Mass-assignment and API-contract risk. |
-| Duplicate check | Read-then-create duplicate check. | Race window; needs a unique index and clean conflict handling. |
-| Error handling | Returns the raw error message with a generic status. | Leaks internal details; no stable error codes. |
-| CORS | `cors()` with no origin allow-list. | Any website can call the API from a browser. |
-| Environment | `api/.env` exists with a database URL and apparent credential material; no `api/.gitignore`. | **Security issue: rotate credentials and remove from shared storage before anything else.** |
-| Tests | None. | No regression or security evidence. |
-| `web/` | Fresh Next.js App Router starter (React 19, Tailwind 4). | Default page only; no Better Auth, shadcn/ui, domain pages or API client. |
-| Repository | No root Git repository; `web/` has its own history; `api/` is not under that history. | Unclear ownership, review and deployment flow. |
-| CI/CD, deployment | None configured. | No repeatable build or release process. |
+| `api/` foundation | Express 5 + TypeScript + Mongoose foundation: fail-fast TypeScript `env.ts` (no Zod), `db.ts` (`connectDB`/`disconnectDB`/`getDatabaseStatus`), `helmet`, allow-listed `cors`, `requestId`, `validateRequest`, `catchAsync`, `sendResponse`, `notFoundHandler`, `globalErrorHandler`, `GET /`, and `GET /api/v1/health`. | **Completed foundation baseline.** Ready for authentication and domain modules. |
+| Branch module (`api/src/modules/branch/`) | Prototype `GET /api/v1/branches`, `POST /api/v1/branches`, `GET /api/v1/branches/:id` (`branchCode`, `name`, `address`, `district`, `area`, `phone`, timestamps). | Prototype only; still needs `isActive` status, auth/role guards, input validation, pagination, and `201` / conflict handling in the Branch phase. |
+| `api/.env` & `.env.example` | `api/.env.example` added; root `.gitignore` ignores `.env`. Existing `api/.env` still holds development `DATABASE_URL` credentials. | **Security action:** Rotate the database credential before production/shared handover. |
+| Tests | None configured yet. | Test harness pending. |
+| `web/` | Next.js 16 App Router (React 19, Tailwind CSS v4) with `shadcn/ui` (`base-nova`, `button`, `input`, `badge`, `card`, `lucide-react`) initialized and a responsive public landing page (`Navbar`, `HeroSection` with Tracking ID search input, static sections, `Footer`). | **Landing shell implemented.** Better Auth, API client, fee calculator, live tracking page, and role dashboards pending. |
+| Documentation | Scope, requirements, business rules, DB design, ERD, backend architecture, API standards, and endpoint reference in `docs/`. | Complete planning & contract baseline. |
+| CI/CD, deployment | None configured. | No repeatable build or release process yet. |
 
 ### 8.2 Required remediation before feature development
 
@@ -288,17 +283,18 @@ Dates are deliberately absent because the client has not provided a timeline or 
 - Conceptual ERD and API contract approved.
 - Timeline, budget and credentials agreed.
 
-### 9.2 Phase 1 — Foundation and security
+### 9.2 Phase 1 — Foundation and security *(In Progress)*
 
 **Outcome:** a secure, testable skeleton with no business features.
 
 **Work:**
 
-- Repository layout, environment configuration, CI, linting, type-checking and test harness.
-- Better Auth integration spike and Express authentication/authorization middleware.
-- Role model, branch-scope guard and last-active-Admin protection.
-- Error, validation, logging, rate-limit and security-header conventions.
-- Approved ERD and API contract.
+- [x] Express backend foundation (`env`, `db`, `helmet`, `cors` allow-list, `requestId`, `notFoundHandler`, `globalErrorHandler`, `catchAsync`, `/api/v1/health`).
+- [x] Approved ERD (`docs/erd.md`), database design (`docs/database-design.md`), and API contract (`docs/api-design.md`, `docs/api-endpoints.md`).
+- [x] Frontend `shadcn/ui` initialization and public landing shell (`web/`).
+- [ ] Better Auth integration in Next.js (`web/`) and Express live session/status verification middleware.
+- [ ] Role model, branch-scope guard, rate limiting, and last-active-Admin protection.
+- [ ] Test harness and CI pipeline.
 
 **Exit criteria:** authenticated “who am I” flow works end-to-end; unauthorized and cross-role requests are rejected; CI is green; secrets are not in source.
 
