@@ -27,10 +27,12 @@ const getAuditContext = (req: Request): ParcelAuditContext => {
 };
 
 const createParcel = catchAsync(async (req: Request, res: Response): Promise<void> => {
+  //   console.log('Payload received in createParcel:', req.validated?.body);
+
   const audit = getAuditContext(req);
   const payload = (req.validated?.body ?? {}) as CreateParcelInput;
 
-  const result = await ParcelService.createParcel(payload, audit);
+  const result = await ParcelService.createParcel(payload, audit, req.user?.id as string);
 
   sendResponse(res, {
     statusCode: 201,
@@ -53,8 +55,10 @@ const listParcels = catchAsync(async (req: Request, res: Response): Promise<void
 
 const getParcelById = catchAsync(async (req: Request, res: Response): Promise<void> => {
   const { id } = req.params as { id: string };
+  const audit = getAuditContext(req);
+  const customerId = audit.actorRole === USER_ROLES.CUSTOMER ? audit.actorUserId : undefined;
 
-  const result = await ParcelService.getParcelById(id);
+  const result = await ParcelService.getParcelById(id, customerId);
 
   sendResponse(res, {
     statusCode: 200,

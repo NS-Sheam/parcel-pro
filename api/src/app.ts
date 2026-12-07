@@ -10,22 +10,27 @@ import router from './routes';
 import { AppError } from './utils/AppError';
 import { sendResponse } from './utils/sendResponse';
 
+// const corsOptions: CorsOptions = {
+//   origin: (origin, callback) => {
+//     // Allow non-browser clients (curl, Postman, server-to-server) and allow-listed origins
+//     if (!origin || env.CORS_ORIGINS.includes(origin)) {
+//       callback(null, true);
+//       return;
+//     }
+//     callback(new AppError(403, 'Origin not allowed by CORS', ERROR_CODES.FORBIDDEN));
+//   },
+//   credentials: true,
+//   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+//   allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'Idempotency-Key'],
+// };
+
+const app: Application = express();
 const corsOptions: CorsOptions = {
-  origin: (origin, callback) => {
-    // Allow non-browser clients (curl, Postman, server-to-server) and allow-listed origins
-    if (!origin || env.CORS_ORIGINS.includes(origin)) {
-      callback(null, true);
-      return;
-    }
-    callback(new AppError(403, 'Origin not allowed by CORS', ERROR_CODES.FORBIDDEN));
-  },
+  origin: '*',
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'Idempotency-Key'],
 };
-
-const app: Application = express();
-
 if (env.TRUST_PROXY) {
   app.set('trust proxy', 1);
 }

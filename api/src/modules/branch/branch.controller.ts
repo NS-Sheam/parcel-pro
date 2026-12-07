@@ -7,8 +7,6 @@ import { BranchService } from './branch.service';
 import { CreateBranchInput, ListBranchesQuery } from './branch.validation';
 
 const getAllBranches = catchAsync(async (req: Request, res: Response): Promise<void> => {
-  console.log('getAllBranches called with query:', req.query);
-
   const query = (req.validated?.query ?? {}) as ListBranchesQuery;
   const result = await BranchService.getAllBranches(query);
 

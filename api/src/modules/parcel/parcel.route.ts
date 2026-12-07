@@ -97,7 +97,7 @@ router.patch(
 router.get(
   '/:id',
   authenticate,
-  authorizeRoles(USER_ROLES.ADMIN, USER_ROLES.OPERATOR),
+  authorizeRoles(USER_ROLES.ADMIN, USER_ROLES.OPERATOR, USER_ROLES.CUSTOMER),
   validateRequest({
     params: zodValidator(parcelIdParamSchema),
   }),

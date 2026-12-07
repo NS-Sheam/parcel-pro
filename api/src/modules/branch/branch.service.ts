@@ -18,7 +18,7 @@ const escapeRegex = (value: string): string => {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 };
 
-const getAllBranches = async (query: ListBranchesQuery = {}): Promise<IBranch[]> => {
+const getAllBranches = async (query: ListBranchesQuery = {}) => {
   const filter: Record<string, unknown> = { isActive: { $ne: false } };
 
   if (query.district) {
@@ -32,7 +32,9 @@ const getAllBranches = async (query: ListBranchesQuery = {}): Promise<IBranch[]>
 
   const branches = await Branch.find(filter).sort({ name: 1 }).lean();
 
-  return branches;
+  return {
+    data: branches,
+  };
 };
 
 export interface AdminBranchResponse extends IBranch {

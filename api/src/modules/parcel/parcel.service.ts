@@ -36,7 +36,7 @@ const validateObjectId = (id: string): void => {
   }
 };
 
-const getParcelById = async (id: string) => {
+const getParcelById = async (id: string, customerId?: string) => {
   validateObjectId(id);
 
   const parcel = await Parcel.findById(id)
@@ -48,6 +48,17 @@ const getParcelById = async (id: string) => {
 
   if (!parcel) {
     throw new AppError(404, 'Parcel not found', ERROR_CODES.NOT_FOUND);
+  }
+
+  if (customerId) {
+    const ownerId =
+      parcel.customer && typeof parcel.customer === 'object' && '_id' in parcel.customer
+        ? String((parcel.customer as { _id: Types.ObjectId })._id)
+        : String(parcel.customer);
+
+    if (ownerId !== customerId) {
+      throw new AppError(404, 'Parcel not found', ERROR_CODES.NOT_FOUND);
+    }
   }
 
   return parcel;
@@ -69,7 +80,7 @@ const getParcelByTrackingId = async (trackingId: string) => {
   return parcel;
 };
 
-const createParcel = async (payload: CreateParcelInput, audit: ParcelAuditContext) => {
+const createParcel = async (payload: CreateParcelInput, audit: ParcelAuditContext, userId: string) => {
   const [originBranch, destinationBranch] = await Promise.all([
     Branch.findOne({
       _id: payload.originBranch,
@@ -82,7 +93,7 @@ const createParcel = async (payload: CreateParcelInput, audit: ParcelAuditContex
       _id: payload.destinationBranch,
       isActive: { $ne: false },
     })
-      .select('_id')
+      .select('_id district')
       .lean(),
   ]);
 
@@ -94,8 +105,16 @@ const createParcel = async (payload: CreateParcelInput, audit: ParcelAuditContex
     throw new AppError(404, 'Destination branch not found or inactive', ERROR_CODES.NOT_FOUND);
   }
 
-  // Tracking ID generation should ideally be handled by a dedicated utility.
   const trackingId = `PKG-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+
+  // Calculate delivery charge in poisha.
+  const isInsideDhaka = destinationBranch.district?.trim().toLowerCase() === 'dhaka';
+
+  const deliveryCharge = isInsideDhaka ? 60 : 120;
+  const codCharge = 0;
+  const discount = 0;
+
+  const total = deliveryCharge + codCharge - discount;
 
   const parcel = await Parcel.create({
     ...payload,
@@ -104,6 +123,14 @@ const createParcel = async (payload: CreateParcelInput, audit: ParcelAuditContex
     status: 'BOOKED',
     paymentStatus: 'PENDING',
     deliveryAttempts: 0,
+    customer: userId,
+
+    price: {
+      deliveryCharge,
+      codCharge,
+      discount,
+      total,
+    },
   });
 
   await recordAudit({

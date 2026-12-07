@@ -111,6 +111,42 @@ const parseTrustProxy = (raw: string | undefined, issues: string[]): boolean => 
   return value === 'true';
 };
 
+const parseBooleanWithDefault = (
+  name: string,
+  raw: string | undefined,
+  fallback: boolean,
+  issues: string[]
+): boolean => {
+  if (!raw || raw.trim() === '') {
+    return fallback;
+  }
+  const value = raw.trim().toLowerCase();
+  if (value !== 'true' && value !== 'false') {
+    issues.push(`${name}: must be "true" or "false"`);
+    return fallback;
+  }
+  return value === 'true';
+};
+
+const parseOptionalUrl = (
+  name: string,
+  raw: string | undefined,
+  fallback: string,
+  issues: string[]
+): string => {
+  const value = raw?.trim() ?? '';
+  if (!value) {
+    return fallback;
+  }
+  try {
+    new URL(value);
+    return value.replace(/\/+$/, '');
+  } catch {
+    issues.push(`${name}: must be a valid URL`);
+    return fallback;
+  }
+};
+
 const issues: string[] = [];
 
 const NODE_ENV = parseNodeEnv(process.env.NODE_ENV, issues);
@@ -148,6 +184,50 @@ if (!AUTH_INTERNAL_SECRET && NODE_ENV === 'production') {
 }
 
 const TRUST_PROXY = parseTrustProxy(process.env.TRUST_PROXY, issues);
+const WEB_URL = parseUrlWithFallback(
+  'WEB_URL',
+  process.env.WEB_URL,
+  BETTER_AUTH_URL,
+  NODE_ENV,
+  issues,
+  false
+);
+
+const apiBaseFallback = `http://localhost:${PORT}`;
+const SSLCOMMERZ = {
+  IS_SANDBOX: parseBooleanWithDefault(
+    'SSLCOMMERZ_IS_SANDBOX',
+    process.env.SSLCOMMERZ_IS_SANDBOX,
+    true,
+    issues
+  ),
+  STORE_ID: process.env.SSLCOMMERZ_STORE_ID?.trim() ?? '',
+  STORE_PASSWORD: process.env.SSLCOMMERZ_STORE_PASSWORD?.trim() ?? '',
+  SUCCESS_URL: parseOptionalUrl(
+    'SSLCOMMERZ_SUCCESS_URL',
+    process.env.SSLCOMMERZ_SUCCESS_URL,
+    `${apiBaseFallback}/api/v1/payments/sslcommerz/success`,
+    issues
+  ),
+  FAIL_URL: parseOptionalUrl(
+    'SSLCOMMERZ_FAIL_URL',
+    process.env.SSLCOMMERZ_FAIL_URL,
+    `${apiBaseFallback}/api/v1/payments/sslcommerz/fail`,
+    issues
+  ),
+  CANCEL_URL: parseOptionalUrl(
+    'SSLCOMMERZ_CANCEL_URL',
+    process.env.SSLCOMMERZ_CANCEL_URL,
+    `${apiBaseFallback}/api/v1/payments/sslcommerz/cancel`,
+    issues
+  ),
+  IPN_URL: parseOptionalUrl(
+    'SSLCOMMERZ_IPN_URL',
+    process.env.SSLCOMMERZ_IPN_URL,
+    `${apiBaseFallback}/api/v1/payments/sslcommerz/ipn`,
+    issues
+  ),
+} as const;
 
 if (issues.length > 0) {
   failConfig(issues);
@@ -163,6 +243,8 @@ export const env = {
   AUTH_INTERNAL_URL,
   AUTH_INTERNAL_SECRET,
   TRUST_PROXY,
+  WEB_URL,
+  SSLCOMMERZ,
 } as const;
 
 export default env;
