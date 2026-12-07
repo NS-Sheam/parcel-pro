@@ -2,12 +2,6 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
-Clone the first part of the project:
-
-```bash
-git clone -b first-session https://github.com/NS-Sheam/parcel-pro.git
-```
-
 First, run the development server:
 
 ```bash
