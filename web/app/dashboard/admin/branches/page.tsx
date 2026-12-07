@@ -1,20 +1,23 @@
-"use client";
+'use client';
 
-import { useEffect, useMemo, useState } from "react";
-import { Building2, MapPin, Phone, Search, Users } from "lucide-react";
-import { PageHeader } from "@/components/dashboard/PageHeader";
-import { EmptyState } from "@/components/dashboard/EmptyState";
-import { ErrorState, LoadingState } from "@/components/dashboard/DataState";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { apiRequest } from "@/lib/api";
-import type { AdminBranch } from "@/lib/api-types";
-import { formatPhone } from "@/lib/format";
+import { useEffect, useMemo, useState } from 'react';
+import { Building2, MapPin, Phone, Plus, Search, Users } from 'lucide-react';
+import { PageHeader } from '@/components/dashboard/PageHeader';
+import { EmptyState } from '@/components/dashboard/EmptyState';
+import { ErrorState, LoadingState } from '@/components/dashboard/DataState';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { apiRequest } from '@/lib/api';
+import type { AdminBranch } from '@/lib/api-types';
+import { formatPhone } from '@/lib/format';
+import Link from 'next/link';
+import { cn } from 'cn';
+import { buttonVariants } from '@/components/ui/button';
 
 export default function AdminBranchesPage() {
   const [branches, setBranches] = useState<AdminBranch[]>([]);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -23,15 +26,13 @@ export default function AdminBranchesPage() {
     let cancelled = false;
     const run = async () => {
       try {
-        const result = await apiRequest<AdminBranch[]>("/admin/branches");
+        const result = await apiRequest<AdminBranch[]>('/admin/branches');
         if (cancelled) return;
         setBranches(result);
         setError(null);
       } catch (loadError) {
         if (cancelled) return;
-        setError(
-          loadError instanceof Error ? loadError.message : "Unable to load branches."
-        );
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load branches.');
       } finally {
         if (!cancelled) setIsLoading(false);
       }
@@ -48,10 +49,7 @@ export default function AdminBranchesPage() {
       return branches;
     }
     return branches.filter((branch) =>
-      [branch.name, branch.branchCode, branch.district, branch.area]
-        .join(" ")
-        .toLowerCase()
-        .includes(term)
+      [branch.name, branch.branchCode, branch.district, branch.area].join(' ').toLowerCase().includes(term)
     );
   }, [branches, search]);
 
@@ -61,7 +59,18 @@ export default function AdminBranchesPage() {
     <div>
       <PageHeader
         title="Branches"
-        description={`${activeCount} active branch${activeCount === 1 ? "" : "es"} available for operator assignment. Branch data is read-only in this milestone.`}
+        description={`${activeCount} active branch${
+          activeCount === 1 ? '' : 'es'
+        } available for operator assignment. Branch data is read-only in this milestone.`}
+        actions={
+          <Link
+            href="/dashboard/admin/branches/create"
+            className={cn(buttonVariants({ variant: 'default' }), 'bg-emerald-600 text-white hover:bg-emerald-700')}
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            Create branch
+          </Link>
+        }
       />
 
       <div className="mb-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -85,22 +94,25 @@ export default function AdminBranchesPage() {
 
       {isLoading ? <LoadingState label="Loading branches..." /> : null}
       {!isLoading && error ? (
-        <ErrorState message={error} onRetry={() => {
-          setIsLoading(true);
-          setError(null);
-          setReloadKey((key) => key + 1);
-        }} />
+        <ErrorState
+          message={error}
+          onRetry={() => {
+            setIsLoading(true);
+            setError(null);
+            setReloadKey((key) => key + 1);
+          }}
+        />
       ) : null}
 
       {!isLoading && !error ? (
         filtered.length === 0 ? (
           <EmptyState
             icon={Building2}
-            title={search ? "No matching branches" : "No branches found"}
+            title={search ? 'No matching branches' : 'No branches found'}
             description={
               search
-                ? "Try a different branch name, code, district, or area."
-                : "Branches must exist before operators can be assigned. Add branch records before creating operator accounts."
+                ? 'Try a different branch name, code, district, or area.'
+                : 'Branches must exist before operators can be assigned. Add branch records before creating operator accounts.'
             }
           />
         ) : (
@@ -109,11 +121,21 @@ export default function AdminBranchesPage() {
               <table className="w-full min-w-[760px] text-left text-sm">
                 <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                   <tr>
-                    <th scope="col" className="px-4 py-3 font-semibold">Branch</th>
-                    <th scope="col" className="px-4 py-3 font-semibold">Location</th>
-                    <th scope="col" className="px-4 py-3 font-semibold">Contact</th>
-                    <th scope="col" className="px-4 py-3 font-semibold">Operators</th>
-                    <th scope="col" className="px-4 py-3 font-semibold">Status</th>
+                    <th scope="col" className="px-4 py-3 font-semibold">
+                      Branch
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-semibold">
+                      Location
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-semibold">
+                      Contact
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-semibold">
+                      Operators
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-semibold">
+                      Status
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -150,11 +172,11 @@ export default function AdminBranchesPage() {
                           variant="outline"
                           className={
                             branch.isActive
-                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                              : "border-rose-200 bg-rose-50 text-rose-700"
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                              : 'border-rose-200 bg-rose-50 text-rose-700'
                           }
                         >
-                          {branch.isActive ? "Active" : "Inactive"}
+                          {branch.isActive ? 'Active' : 'Inactive'}
                         </Badge>
                       </td>
                     </tr>
