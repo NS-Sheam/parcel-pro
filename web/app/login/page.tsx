@@ -1,14 +1,37 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Package } from "lucide-react";
 import { LoginForm } from "@/components/auth/LoginForm";
+import { getSessionUser } from "@/lib/session";
+
+// Redirects authenticated users, so the page is always rendered per request.
+export const instant = false;
 
 export const metadata: Metadata = {
   title: "Sign In — ParcelPro",
   description: "Sign in to your ParcelPro customer, operator, or admin account.",
 };
 
-export default function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ reason?: string }>;
+}) {
+  const user = await getSessionUser();
+
+  if (user && user.status === "ACTIVE") {
+    redirect("/dashboard");
+  }
+
+  const { reason } = await searchParams;
+  const initialMessage =
+    reason === "session-expired" || reason === "session-required"
+      ? "Please sign in to continue."
+      : reason === "account-inactive"
+        ? "This account is suspended or deactivated. Contact an administrator."
+        : null;
+
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-12">
       <Link
@@ -21,7 +44,7 @@ export default function LoginPage() {
         <span className="text-xl font-bold tracking-tight">ParcelPro</span>
       </Link>
 
-      <LoginForm />
+      <LoginForm initialMessage={initialMessage} />
     </div>
   );
 }

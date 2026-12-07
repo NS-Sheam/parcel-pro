@@ -7,6 +7,7 @@ import { LogOut, Menu, Package, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
+import { dashboardPathForRole, isAppRole } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
@@ -21,12 +22,17 @@ export function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const { data: session, isPending } = authClient.useSession();
+  const dashboardHref =
+    session?.user && isAppRole(session.user.role)
+      ? dashboardPathForRole(session.user.role)
+      : "/dashboard";
 
   const handleSignOut = async () => {
     setIsSigningOut(true);
     try {
       await authClient.signOut();
       setMobileMenuOpen(false);
+      router.push("/");
       router.refresh();
     } finally {
       setIsSigningOut(false);
@@ -68,6 +74,12 @@ export function Navbar() {
         <div className="hidden items-center gap-2.5 md:flex">
           {!isPending && session?.user ? (
             <>
+              <Link
+                href={dashboardHref}
+                className={cn(buttonVariants({ variant: "outline", size: "lg" }))}
+              >
+                Dashboard
+              </Link>
               <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-1.5">
                 <span className="text-sm font-medium text-foreground">
                   {session.user.name}
@@ -145,6 +157,16 @@ export function Navbar() {
                       {session.user.role}
                     </Badge>
                   </div>
+                  <Link
+                    href={dashboardHref}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={cn(
+                      buttonVariants({ variant: "outline", size: "lg" }),
+                      "w-full"
+                    )}
+                  >
+                    Dashboard
+                  </Link>
                   <Button
                     type="button"
                     variant="outline"

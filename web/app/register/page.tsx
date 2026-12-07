@@ -1,14 +1,25 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Package } from "lucide-react";
 import { RegisterForm } from "@/components/auth/RegisterForm";
+import { getSessionUser } from "@/lib/session";
+
+// Redirects authenticated users, so the page is always rendered per request.
+export const instant = false;
 
 export const metadata: Metadata = {
   title: "Register — ParcelPro",
   description: "Create a ParcelPro customer account to book and track parcels.",
 };
 
-export default function RegisterPage() {
+export default async function RegisterPage() {
+  const user = await getSessionUser();
+
+  if (user) {
+    redirect("/dashboard");
+  }
+
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-12">
       <Link

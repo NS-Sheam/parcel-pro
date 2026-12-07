@@ -16,13 +16,15 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth-client";
+import { ApiError, apiRequest } from "@/lib/api";
+import type { AuthMe } from "@/lib/api-types";
 import { GooglePlaceholderButton } from "./GooglePlaceholderButton";
 
-export function LoginForm() {
+export function LoginForm({ initialMessage = null }: { initialMessage?: string | null }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(initialMessage);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -47,7 +49,27 @@ export function LoginForm() {
         return;
       }
 
-      router.push("/");
+      // Reject suspended or deactivated accounts before sending the user to a dashboard.
+      try {
+        const profile = await apiRequest<AuthMe>("/auth/me");
+        if (profile.status !== "ACTIVE") {
+          await authClient.signOut();
+          setErrorMessage(
+            "This account is suspended or deactivated. Contact an administrator."
+          );
+          return;
+        }
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 403) {
+          await authClient.signOut();
+          setErrorMessage(
+            "This account is suspended or deactivated. Contact an administrator."
+          );
+          return;
+        }
+      }
+
+      router.replace("/dashboard");
       router.refresh();
     } catch {
       setErrorMessage("Unable to sign in right now. Please try again.");

@@ -1,16 +1,17 @@
-import { betterAuth } from "better-auth";
-import { mongodbAdapter } from "better-auth/adapters/mongodb";
-import { nextCookies } from "better-auth/next-js";
-import { bearer, jwt } from "better-auth/plugins";
-import { getMongoClient, getMongoDb } from "./mongodb";
+import { betterAuth } from 'better-auth';
+import { mongodbAdapter } from 'better-auth/adapters/mongodb';
+import { nextCookies } from 'better-auth/next-js';
+import { bearer, jwt } from 'better-auth/plugins';
+import { ObjectId } from 'mongodb';
+import { getMongoClient, getMongoDb } from './mongodb';
 
 const mongoClient = getMongoClient();
 const mongoDb = getMongoDb();
 
-const baseURL = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+const baseURL = process.env.BETTER_AUTH_URL ?? 'http://localhost:3000';
 
 export const auth = betterAuth({
-  appName: "ParcelPro",
+  appName: 'ParcelPro',
   secret: process.env.BETTER_AUTH_SECRET,
   baseURL,
   trustedOrigins: [baseURL],
@@ -32,28 +33,51 @@ export const auth = betterAuth({
       enabled: false,
     },
   },
+  // databaseHooks: {
+  //   session: {
+  //     create: {
+  //       // Do not mint sessions for suspended or deactivated accounts. The Express API
+  //       // still re-checks the live user on every request, so this is defense in depth.
+  //       before: async (session) => {
+  //         const userId = String(session.userId);
+  //         const ids: unknown[] = [userId];
+  //         if (ObjectId.isValid(userId)) {
+  //           ids.push(new ObjectId(userId));
+  //         }
+
+  //         const user = await getMongoDb()
+  //           .collection("users")
+  //           .findOne({ _id: { $in: ids } as never });
+
+  //         if (!user || user.status !== "ACTIVE") {
+  //           return false;
+  //         }
+  //       },
+  //     },
+  //   },
+  // },
   user: {
     additionalFields: {
       role: {
-        type: "string",
+        type: 'string',
         required: true,
-        defaultValue: "CUSTOMER",
+        defaultValue: 'CUSTOMER',
         input: false,
       },
       status: {
-        type: "string",
+        type: 'string',
         required: true,
-        defaultValue: "ACTIVE",
+        defaultValue: 'ACTIVE',
         input: false,
       },
       branchId: {
-        type: "string",
+        type: 'string',
         required: false,
         defaultValue: null,
         input: false,
       },
       phone: {
-        type: "string",
+        type: 'string',
         required: false,
         defaultValue: null,
         input: true,
@@ -64,13 +88,13 @@ export const auth = betterAuth({
     jwt({
       schema: {
         jwks: {
-          modelName: "jwks",
+          modelName: 'jwks',
         },
       },
       jwt: {
         issuer: baseURL,
         audience: baseURL,
-        expirationTime: "15m",
+        expirationTime: '15m',
         definePayload: ({ user }) => ({
           sub: user.id,
           email: user.email,

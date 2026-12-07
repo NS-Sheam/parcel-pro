@@ -1,7 +1,10 @@
 import { Router } from 'express';
 import { AuthRoutes } from '../modules/auth/auth.route';
+import { AdminBranchRoutes } from '../modules/branch/branch.admin.route';
 import { BranchRoutes } from '../modules/branch/branch.route';
+import { DashboardRoutes } from '../modules/dashboard/dashboard.route';
 import { HealthRoutes } from '../modules/health/health.route';
+import { OperatorRoutes } from '../modules/operator/operator.route';
 
 interface ModuleRoute {
   path: string;
@@ -22,6 +25,18 @@ const moduleRoutes: ModuleRoute[] = [
   {
     path: '/branches',
     route: BranchRoutes,
+  },
+  {
+    path: '/admin/operators',
+    route: OperatorRoutes,
+  },
+  {
+    path: '/admin/branches',
+    route: AdminBranchRoutes,
+  },
+  {
+    path: '/dashboard',
+    route: DashboardRoutes,
   },
 ];
 

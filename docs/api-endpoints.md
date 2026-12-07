@@ -5,10 +5,37 @@
 | Document | Complete REST API endpoint contracts (`/api/v1`) |
 | Project | ParcelPro — simple branch-based courier management |
 | Base path | `/api/v1` |
-| Status | **Proposed for approval — planning phase only (no application code created)** |
+| Status | **Design reference — RBAC and operator administration implemented; parcel/payment modules pending** |
 | Companion documents | `docs/api-design.md`, `docs/backend-architecture.md`, `docs/database-design.md`, `docs/business-rules.md` |
 
 > All endpoints use the standard success/error envelopes, status codes, pagination, and TypeScript boundary validation rules defined in `docs/api-design.md`. All money values use **integer poisha** (`1 BDT = 100 poisha`), weights use **integer grams**, and timestamps use **UTC ISO-8601**.
+
+---
+
+## Implementation status (RBAC milestone)
+
+The role-based access control and operator-administration slice is implemented. These routes are live:
+
+| Method | Endpoint | Allowed Roles | Status |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/health` | Public | Implemented |
+| `GET` / `PATCH` | `/api/v1/auth/me` | `CUSTOMER`, `OPERATOR`, `ADMIN` | Implemented |
+| `GET` | `/api/v1/dashboard/admin` | `ADMIN` | Implemented |
+| `GET` | `/api/v1/dashboard/operator` | `OPERATOR` | Implemented |
+| `GET` / `POST` | `/api/v1/admin/operators` | `ADMIN` | Implemented |
+| `GET` / `PATCH` | `/api/v1/admin/operators/:id` | `ADMIN` | Implemented |
+| `PATCH` | `/api/v1/admin/operators/:id/status` | `ADMIN` | Implemented |
+| `GET` | `/api/v1/admin/branches` | `ADMIN` | Implemented |
+| `GET` | `/api/v1/branches`, `/api/v1/branches/:id` | Public | Implemented (active branches only) |
+| `POST` | `/api/v1/branches` | `ADMIN` | Implemented |
+
+Notes:
+
+- The implemented operator routes use `/admin/operators`, superseding the earlier `/users/operators` sketch in section 4.
+- Operator credentials are created through Better Auth's `signUpEmail` via a secret-protected Next.js internal route; Express never hashes passwords or writes credential records directly.
+- Public sign-up always creates a `CUSTOMER`; `role`, `status`, and `branchId` are not client-writable.
+- Suspended or deactivated accounts cannot create sessions, and all existing sessions are revoked on status change.
+- Parcel, payment, pricing, and tracking endpoints in this document remain design targets and are not implemented in this milestone.
 
 ---
 
@@ -164,6 +191,8 @@
 ---
 
 ## 4. User Management Module (`/api/v1/users`)
+
+> **Implementation note:** The operator-administration endpoints are implemented at `/api/v1/admin/operators` and `/api/v1/admin/operators/:id` (see “Implementation status” above). The `/users/*` contracts below are retained as the original design reference.
 
 ### `GET /api/v1/users`
 

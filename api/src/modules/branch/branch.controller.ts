@@ -1,47 +1,66 @@
-import { NextFunction, Request, Response } from 'express';
+import { Request, Response } from 'express';
+import { ERROR_CODES } from '../../constants/errorCodes';
+import { AppError } from '../../utils/AppError';
+import { catchAsync } from '../../utils/catchAsync';
+import { sendResponse } from '../../utils/sendResponse';
 import { BranchService } from './branch.service';
+import { CreateBranchInput, ListBranchesQuery } from './branch.validation';
 
-const getAllBranches = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const result = await BranchService.getAllBranches();
-    res.status(200).json({
-      success: true,
-      data: result,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+const getAllBranches = catchAsync(async (req: Request, res: Response): Promise<void> => {
+  const query = (req.validated?.query ?? {}) as ListBranchesQuery;
+  const result = await BranchService.getAllBranches(query);
 
-const createBranch = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const result = await BranchService.createBranch(req.body);
+  sendResponse(res, {
+    statusCode: 200,
+    message: 'Branches retrieved successfully',
+    data: result,
+  });
+});
 
-    res.status(200).json({
-      success: true,
-      data: result,
-    });
-  } catch (error) {
-    next(error);
+const getAdminBranches = catchAsync(async (_req: Request, res: Response): Promise<void> => {
+  const result = await BranchService.getAdminBranches();
+
+  sendResponse(res, {
+    statusCode: 200,
+    message: 'Branches retrieved successfully',
+    data: result,
+  });
+});
+
+const createBranch = catchAsync(async (req: Request, res: Response): Promise<void> => {
+  if (!req.user) {
+    throw new AppError(401, 'Authentication required', ERROR_CODES.AUTH_UNAUTHORIZED);
   }
-};
-const getBranchById = async (req: Request, res: Response, next: NextFunction) => {
-  // api/asdlfdfk
-  // /branch/:id
-  try {
-    const { id } = req.params as { id: string };
-    const result = await BranchService.getBranchById(id);
-    res.status(200).json({
-      success: true,
-      data: result,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+
+  const payload = (req.validated?.body ?? {}) as CreateBranchInput;
+  const result = await BranchService.createBranch(payload, {
+    actorUserId: req.user.id,
+    requestId: req.requestId,
+    ipAddress: req.ip,
+    userAgent: req.header('user-agent') ?? undefined,
+  });
+
+  sendResponse(res, {
+    statusCode: 201,
+    message: 'Branch created successfully',
+    data: result,
+  });
+});
+
+const getBranchById = catchAsync(async (req: Request, res: Response): Promise<void> => {
+  const { id } = req.params as { id: string };
+  const result = await BranchService.getBranchById(id);
+
+  sendResponse(res, {
+    statusCode: 200,
+    message: 'Branch retrieved successfully',
+    data: result,
+  });
+});
 
 export const BranchController = {
   getAllBranches,
+  getAdminBranches,
   createBranch,
   getBranchById,
 };

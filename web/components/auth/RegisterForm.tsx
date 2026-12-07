@@ -1,32 +1,25 @@
-"use client";
+'use client';
 
-import { FormEvent, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { AlertCircle, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { authClient } from "@/lib/auth-client";
-import { GooglePlaceholderButton } from "./GooglePlaceholderButton";
+import { FormEvent, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { AlertCircle, Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { authClient } from '@/lib/auth-client';
+import { GooglePlaceholderButton } from './GooglePlaceholderButton';
 
 const BD_PHONE_REGEX = /^(?:\+?88)?01[3-9]\d{8}$/;
 
 export function RegisterForm() {
   const router = useRouter();
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -39,29 +32,30 @@ export function RegisterForm() {
     const trimmedPhone = phone.trim();
 
     if (trimmedName.length < 2 || trimmedName.length > 100) {
-      setErrorMessage("Name must be between 2 and 100 characters.");
+      setErrorMessage('Name must be between 2 and 100 characters.');
       return;
     }
 
-    if (!normalizedEmail || !normalizedEmail.includes("@")) {
-      setErrorMessage("Please enter a valid email address.");
+    if (!normalizedEmail || !normalizedEmail.includes('@')) {
+      setErrorMessage('Please enter a valid email address.');
       return;
     }
 
     if (trimmedPhone && !BD_PHONE_REGEX.test(trimmedPhone)) {
-      setErrorMessage("Please enter a valid Bangladesh mobile number (e.g. 017XXXXXXXX).");
+      setErrorMessage('Please enter a valid Bangladesh mobile number (e.g. 017XXXXXXXX).');
       return;
     }
 
     if (password.length < 8) {
-      setErrorMessage("Password must be at least 8 characters long.");
+      setErrorMessage('Password must be at least 8 characters long.');
       return;
     }
 
     if (password !== confirmPassword) {
-      setErrorMessage("Passwords do not match.");
+      setErrorMessage('Passwords do not match.');
       return;
     }
+    console.log('Submitting registration:', { trimmedName, normalizedEmail, trimmedPhone, password });
 
     setIsSubmitting(true);
     try {
@@ -73,14 +67,14 @@ export function RegisterForm() {
       });
 
       if (error) {
-        setErrorMessage(error.message ?? "Unable to create account.");
+        setErrorMessage(error.message ?? 'Unable to create account.');
         return;
       }
 
-      router.push("/");
+      router.replace('/dashboard');
       router.refresh();
     } catch {
-      setErrorMessage("Unable to create your account right now. Please try again.");
+      setErrorMessage('Unable to create your account right now. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -89,12 +83,8 @@ export function RegisterForm() {
   return (
     <Card className="w-full max-w-md rounded-2xl py-6 shadow-lg shadow-slate-900/5">
       <CardHeader className="space-y-1 text-center">
-        <CardTitle className="text-2xl font-bold tracking-tight text-slate-900">
-          Create Customer Account
-        </CardTitle>
-        <CardDescription>
-          Register to book parcels, pay online, and manage your shipments.
-        </CardDescription>
+        <CardTitle className="text-2xl font-bold tracking-tight text-slate-900">Create Customer Account</CardTitle>
+        <CardDescription>Register to book parcels, pay online, and manage your shipments.</CardDescription>
       </CardHeader>
 
       <CardContent className="space-y-5">
@@ -202,7 +192,7 @@ export function RegisterForm() {
                 Creating account...
               </>
             ) : (
-              "Create Customer Account"
+              'Create Customer Account'
             )}
           </Button>
         </form>
@@ -218,14 +208,13 @@ export function RegisterForm() {
 
       <CardFooter className="flex flex-col gap-2 bg-transparent text-center text-sm text-muted-foreground">
         <p>
-          Already have an account?{" "}
+          Already have an account?{' '}
           <Link href="/login" className="font-semibold text-emerald-700 hover:underline">
             Sign in
           </Link>
         </p>
         <p className="text-xs">
-          Public registration creates a Customer account only. Staff accounts are created by an
-          Admin.
+          Public registration creates a Customer account only. Staff accounts are created by an Admin.
         </p>
       </CardFooter>
     </Card>

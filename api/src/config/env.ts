@@ -133,6 +133,20 @@ const BETTER_AUTH_JWKS_URL = parseUrlWithFallback(
   issues,
   false
 );
+const AUTH_INTERNAL_URL = parseUrlWithFallback(
+  'AUTH_INTERNAL_URL',
+  process.env.AUTH_INTERNAL_URL,
+  BETTER_AUTH_URL,
+  NODE_ENV,
+  issues,
+  false
+);
+const AUTH_INTERNAL_SECRET = process.env.AUTH_INTERNAL_SECRET?.trim() ?? '';
+
+if (!AUTH_INTERNAL_SECRET && NODE_ENV === 'production') {
+  issues.push('AUTH_INTERNAL_SECRET: must be explicitly configured in production');
+}
+
 const TRUST_PROXY = parseTrustProxy(process.env.TRUST_PROXY, issues);
 
 if (issues.length > 0) {
@@ -146,6 +160,8 @@ export const env = {
   CORS_ORIGINS,
   BETTER_AUTH_URL,
   BETTER_AUTH_JWKS_URL,
+  AUTH_INTERNAL_URL,
+  AUTH_INTERNAL_SECRET,
   TRUST_PROXY,
 } as const;
 
