@@ -5,6 +5,7 @@ import { BranchRoutes } from '../modules/branch/branch.route';
 import { DashboardRoutes } from '../modules/dashboard/dashboard.route';
 import { HealthRoutes } from '../modules/health/health.route';
 import { OperatorRoutes } from '../modules/operator/operator.route';
+import { ParcelRoutes } from '../modules/parcel/parcel.route';
 
 interface ModuleRoute {
   path: string;
@@ -37,6 +38,10 @@ const moduleRoutes: ModuleRoute[] = [
   {
     path: '/dashboard',
     route: DashboardRoutes,
+  },
+  {
+    path: '/parcels',
+    route: ParcelRoutes,
   },
 ];
 

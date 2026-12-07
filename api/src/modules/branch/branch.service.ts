@@ -30,7 +30,9 @@ const getAllBranches = async (query: ListBranchesQuery = {}): Promise<IBranch[]>
     filter.$or = [{ name: regex }, { branchCode: regex }, { area: regex }];
   }
 
-  return Branch.find(filter).sort({ name: 1 }).lean();
+  const branches = await Branch.find(filter).sort({ name: 1 }).lean();
+
+  return branches;
 };
 
 export interface AdminBranchResponse extends IBranch {
@@ -53,9 +55,7 @@ const getAdminBranches = async (): Promise<AdminBranchResponse[]> => {
     ]),
   ]);
 
-  const countMap = new Map(
-    operatorCounts.map((row) => [String(row._id), row.count])
-  );
+  const countMap = new Map(operatorCounts.map((row) => [String(row._id), row.count]));
 
   return branches.map((branch) => ({
     ...branch,
@@ -64,20 +64,11 @@ const getAdminBranches = async (): Promise<AdminBranchResponse[]> => {
   }));
 };
 
-const createBranch = async (
-  payload: CreateBranchInput,
-  audit: BranchAuditContext
-): Promise<IBranch> => {
-  const existingBranch = await Branch.findOne({ branchCode: payload.branchCode })
-    .select('_id')
-    .lean();
+const createBranch = async (payload: CreateBranchInput, audit: BranchAuditContext): Promise<IBranch> => {
+  const existingBranch = await Branch.findOne({ branchCode: payload.branchCode }).select('_id').lean();
 
   if (existingBranch) {
-    throw new AppError(
-      409,
-      `Branch with code ${payload.branchCode} already exists`,
-      ERROR_CODES.DUPLICATE_RESOURCE
-    );
+    throw new AppError(409, `Branch with code ${payload.branchCode} already exists`, ERROR_CODES.DUPLICATE_RESOURCE);
   }
 
   const branch = await Branch.create({
