@@ -49,7 +49,7 @@ const NAV_BY_ROLE: Record<AppRole, NavItem[]> = {
       href: '/dashboard/customer/book-parcel',
       icon: Package,
     },
-    { label: 'My Parcels', href: '/dashboard/customer/parcels', icon: Package },
+    { label: 'My Bookings', href: '/dashboard/customer/parcels', icon: Package },
     { label: 'Profile', href: '/dashboard/customer/profile', icon: UserCircle },
   ],
 };

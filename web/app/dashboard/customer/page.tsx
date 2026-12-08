@@ -23,7 +23,7 @@ export default async function CustomerOverviewPage() {
     <div>
       <PageHeader
         title={`Welcome, ${user.name.split(" ")[0]}`}
-        description="Your ParcelPro customer dashboard. Booking and parcel history will appear here as the parcel module is enabled."
+        description="Your ParcelPro customer dashboard. Book parcels, track active shipments, and manage prepaid payments."
         actions={
           <Link
             href="/dashboard/customer/profile"
@@ -96,21 +96,32 @@ export default async function CustomerOverviewPage() {
 
         <section className="space-y-4">
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <h3 className="text-sm font-semibold text-slate-900">Your parcels</h3>
+            <h3 className="text-sm font-semibold text-slate-900">Your bookings</h3>
             <p className="mt-1 text-xs leading-5 text-slate-500">
-              Booking, payment, and tracking are part of the parcel module. Your dashboard is
-              ready for them, but no parcel data is fabricated in the meantime.
+              View your booked parcels, inspect live delivery progress, and complete any pending
+              prepaid payments.
             </p>
-            <Link
-              href="/dashboard/customer/parcels"
-              className={cn(
-                buttonVariants({ variant: "outline", size: "sm" }),
-                "mt-4 justify-start"
-              )}
-            >
-              <Package className="size-3.5" aria-hidden="true" />
-              View my parcels
-            </Link>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Link
+                href="/dashboard/customer/parcels"
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "sm" }),
+                  "justify-start"
+                )}
+              >
+                <Package className="size-3.5" aria-hidden="true" />
+                My bookings
+              </Link>
+              <Link
+                href="/dashboard/customer/book-parcel"
+                className={cn(
+                  buttonVariants({ variant: "default", size: "sm" }),
+                  "bg-emerald-600 text-white hover:bg-emerald-700"
+                )}
+              >
+                Book parcel
+              </Link>
+            </div>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-500">

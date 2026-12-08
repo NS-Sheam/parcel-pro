@@ -98,3 +98,101 @@ export interface OperatorDashboard {
     activeOperators: number;
   };
 }
+
+export type ParcelStatus =
+  | "BOOKED"
+  | "RECEIVED_AT_ORIGIN"
+  | "IN_TRANSIT"
+  | "RECEIVED_AT_DESTINATION"
+  | "OUT_FOR_DELIVERY"
+  | "DELIVERY_FAILED"
+  | "DELIVERED"
+  | "RETURN_TO_SENDER"
+  | "CANCELLED";
+
+export type ParcelPaymentMethod = "PREPAID" | "COD";
+
+export type ParcelPaymentStatus =
+  | "PENDING"
+  | "PAID"
+  | "FAILED"
+  | "REFUNDED"
+  | "NOT_REQUIRED";
+
+export interface ParcelBranchRef {
+  _id: string;
+  name: string;
+  branchCode: string;
+  district?: string;
+}
+
+export interface ParcelCustomerRef {
+  _id: string;
+  name: string;
+  email: string;
+  phone?: string;
+}
+
+export interface CustomerParcel {
+  _id: string;
+  trackingId: string;
+  customer: ParcelCustomerRef | string;
+  originBranch: ParcelBranchRef;
+  destinationBranch: ParcelBranchRef;
+  currentBranch?: ParcelBranchRef | null;
+  recipient: {
+    name: string;
+    phone: string;
+    address: string;
+    district: string;
+    area?: string;
+  };
+  description: string;
+  weight: number;
+  dimensions?: {
+    length?: number;
+    width?: number;
+    height?: number;
+  };
+  paymentMethod: ParcelPaymentMethod;
+  paymentStatus: ParcelPaymentStatus;
+  codAmount: number;
+  price: {
+    deliveryCharge: number;
+    codCharge: number;
+    discount: number;
+    total: number;
+  };
+  status: ParcelStatus;
+  deliveryAttempts: number;
+  lastDeliveryFailureReason?: string;
+  deliveryConfirmation?: {
+    receiverName?: string;
+    confirmedAt?: string;
+  };
+  cancellation?: {
+    cancelledBy?: string;
+    reason?: string;
+    cancelledAt?: string;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CustomerParcelsResponse {
+  parcels: CustomerParcel[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export interface PaymentInitiateResponse {
+  gatewayUrl?: string;
+  redirectUrl?: string;
+  paymentUrl?: string;
+  transactionId?: string;
+  status?: string;
+}

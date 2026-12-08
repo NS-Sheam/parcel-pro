@@ -104,7 +104,7 @@ export default function BookParcelPage() {
       try {
         const response = await apiRequest<ApiResponse<Branch[]>>('/branches');
 
-        setBranches(response);
+        setBranches(response.data);
       } catch (error) {
         const message = error instanceof ApiError ? error.message : 'Unable to load branches';
 
@@ -142,6 +142,7 @@ export default function BookParcelPage() {
 
     if (submitting) return;
 
+    // Branch validation
     if (!form.originBranch || !form.destinationBranch) {
       toast.error('Please select both origin and destination branches');
       return;
@@ -157,49 +158,117 @@ export default function BookParcelPage() {
       return;
     }
 
-    if (form.paymentMethod === 'COD' && Number(form.codAmount) <= 0) {
-      toast.error('Please enter a valid COD amount');
+    // Recipient validation
+    const recipientName = form.recipientName.trim();
+    const recipientPhone = form.recipientPhone.trim();
+    const recipientAddress = form.recipientAddress.trim();
+    const recipientDistrict = form.recipientDistrict.trim();
+    const recipientArea = form.recipientArea.trim();
+
+    if (recipientName.length < 2 || recipientName.length > 120) {
+      toast.error('Recipient name must be between 2 and 120 characters');
       return;
     }
 
+    if (!/^[0-9+\-\s()]{6,20}$/.test(recipientPhone)) {
+      toast.error('Please enter a valid recipient phone number');
+      return;
+    }
+
+    if (recipientAddress.length < 5 || recipientAddress.length > 250) {
+      toast.error('Address must be between 5 and 250 characters');
+      return;
+    }
+
+    if (recipientDistrict.length < 2 || recipientDistrict.length > 64) {
+      toast.error('Please enter a valid recipient district');
+      return;
+    }
+
+    if (recipientArea && (recipientArea.length < 2 || recipientArea.length > 100)) {
+      toast.error('Area must be between 2 and 100 characters');
+      return;
+    }
+
+    // Parcel validation
+    const description = form.description.trim();
     const weight = Number(form.weight);
 
-    if (!Number.isFinite(weight) || weight <= 0) {
-      toast.error('Please enter a valid parcel weight');
+    if (description.length < 2 || description.length > 500) {
+      toast.error('Parcel description must be between 2 and 500 characters');
       return;
     }
 
-    const dimensions = {
-      ...(form.length && { length: Number(form.length) }),
-      ...(form.width && { width: Number(form.width) }),
-      ...(form.height && { height: Number(form.height) }),
-    };
+    if (!Number.isFinite(weight) || weight <= 0 || weight > 100000) {
+      toast.error('Weight must be greater than 0 and cannot exceed 100 kg');
+      return;
+    }
 
-    // COD amount is stored in BDT poisha in the backend.
+    // Dimensions: all three values or none.
+    const dimensionValues = [form.length, form.width, form.height];
+    const hasAnyDimension = dimensionValues.some((value) => value.trim() !== '');
+    const hasAllDimensions = dimensionValues.every((value) => value.trim() !== '');
+
+    if (hasAnyDimension && !hasAllDimensions) {
+      toast.error('Please provide all three dimensions or leave them empty');
+      return;
+    }
+
+    let dimensions: { length: number; width: number; height: number } | undefined;
+
+    if (hasAllDimensions) {
+      const length = Number(form.length);
+      const width = Number(form.width);
+      const height = Number(form.height);
+
+      if (![length, width, height].every((value) => Number.isFinite(value) && value > 0)) {
+        toast.error('All dimensions must be greater than 0');
+        return;
+      }
+
+      dimensions = { length, width, height };
+    }
+
+    // Payment validation
+    let codAmount = 0;
+
+    if (form.paymentMethod === 'COD') {
+      const codAmountBDT = Number(form.codAmount);
+
+      if (!Number.isFinite(codAmountBDT) || codAmountBDT <= 0) {
+        toast.error('COD amount must be greater than 0');
+        return;
+      }
+
+      // Convert BDT to poisha.
+      codAmount = Math.round(codAmountBDT * 100);
+
+      if (!Number.isSafeInteger(codAmount) || codAmount <= 0) {
+        toast.error('Please enter a valid COD amount');
+        return;
+      }
+    }
+
+    // Payload must match createParcelSchema exactly.
     const payload = {
       originBranch: form.originBranch,
       destinationBranch: form.destinationBranch,
 
       recipient: {
-        name: form.recipientName.trim(),
-        phone: form.recipientPhone.trim(),
-        address: form.recipientAddress.trim(),
-        district: form.recipientDistrict.trim(),
-        ...(form.recipientArea.trim() && {
-          area: form.recipientArea.trim(),
-        }),
+        name: recipientName,
+        phone: recipientPhone,
+        address: recipientAddress,
+        district: recipientDistrict,
+        ...(recipientArea ? { area: recipientArea } : {}),
       },
 
-      description: form.description.trim(),
+      description,
       weight,
 
-      ...(Object.keys(dimensions).length > 0 && {
-        dimensions,
-      }),
+      ...(dimensions ? { dimensions } : {}),
 
       paymentMethod: form.paymentMethod,
-
-      codAmount: form.paymentMethod === 'COD' ? Math.round(Number(form.codAmount) * 100) : 0,
+      codAmount,
     };
 
     try {
