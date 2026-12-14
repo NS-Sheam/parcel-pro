@@ -3,6 +3,7 @@ import { ERROR_CODES } from '../../constants/errorCodes';
 import { USER_ROLES } from '../../constants/roles';
 import { AppError } from '../../utils/AppError';
 import { recordAudit } from '../audit/audit.service';
+import { buildPagination } from '../../utils/pagination';
 import { Branch } from '../branch/branch.model';
 import { Parcel, PARCEL_STATUSES, ParcelDocument, ParcelStatus } from './parcel.model';
 import { appendTrackingHistory, ITrackingHistory, TrackingEventInput } from './tracking-history.model';
@@ -232,15 +233,7 @@ const listParcels = async (query: ListParcelsQuery) => {
     Parcel.countDocuments(filter),
   ]);
 
-  return {
-    parcels,
-    pagination: {
-      page,
-      limit,
-      total,
-      totalPages: Math.ceil(total / limit),
-    },
-  };
+  return { data: parcels, pagination: buildPagination({ page, limit }, total) };
 };
 
 const getCustomerParcels = async (customerId: string, query: ListParcelsQuery) => {

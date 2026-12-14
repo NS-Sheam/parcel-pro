@@ -299,5 +299,6 @@ parcelSchema.index({ originBranch: 1, status: 1 });
 parcelSchema.index({ destinationBranch: 1, status: 1 });
 parcelSchema.index({ currentBranch: 1, status: 1 });
 parcelSchema.index({ status: 1, createdAt: -1 });
+parcelSchema.index({ paymentStatus: 1 });
 
 export const Parcel = model<IParcel>('Parcel', parcelSchema);

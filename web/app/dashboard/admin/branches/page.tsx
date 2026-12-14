@@ -1,67 +1,40 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense } from 'react';
 import { Building2, MapPin, Phone, Plus, Search, Users } from 'lucide-react';
 import { PageHeader } from '@/components/dashboard/PageHeader';
 import { EmptyState } from '@/components/dashboard/EmptyState';
-import { ErrorState, LoadingState } from '@/components/dashboard/DataState';
+import { ErrorState } from '@/components/dashboard/DataState';
+import { TableSkeleton } from '@/components/dashboard/DataTable';
+import { Pagination } from '@/components/dashboard/Pagination';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { apiRequest } from '@/lib/api';
+import { useListQuery, usePaginatedList, useSearchInput } from '@/lib/list-query';
 import type { AdminBranch } from '@/lib/api-types';
 import { formatPhone } from '@/lib/format';
 import Link from 'next/link';
 import { cn } from 'cn';
 import { buttonVariants } from '@/components/ui/button';
 
-export default function AdminBranchesPage() {
-  const [branches, setBranches] = useState<AdminBranch[]>([]);
-  const [search, setSearch] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    const run = async () => {
-      try {
-        const result = await apiRequest<AdminBranch[]>('/admin/branches');
-        if (cancelled) return;
-        setBranches(result);
-        setError(null);
-      } catch (loadError) {
-        if (cancelled) return;
-        setError(loadError instanceof Error ? loadError.message : 'Unable to load branches.');
-      } finally {
-        if (!cancelled) setIsLoading(false);
-      }
-    };
-    void run();
-    return () => {
-      cancelled = true;
-    };
-  }, [reloadKey]);
-
-  const filtered = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    if (!term) {
-      return branches;
-    }
-    return branches.filter((branch) =>
-      [branch.name, branch.branchCode, branch.district, branch.area].join(' ').toLowerCase().includes(term)
-    );
-  }, [branches, search]);
-
-  const activeCount = branches.filter((branch) => branch.isActive).length;
+function BranchList() {
+  const query = useListQuery();
+  const { search, update } = query;
+  const [searchInput, setSearchInput] = useSearchInput(search, update);
+  const { response, summary, isLoading, error, reload } = usePaginatedList<AdminBranch, { active: number }>(
+    '/admin/branches',
+    query,
+    { search }
+  );
+  const activeCount = summary?.active;
 
   return (
     <div>
       <PageHeader
         title="Branches"
-        description={`${activeCount} active branch${
-          activeCount === 1 ? '' : 'es'
-        } available for operator assignment. Branch data is read-only in this milestone.`}
+        description={`${
+          activeCount === undefined ? '' : `${activeCount} active branch${activeCount === 1 ? '' : 'es'} available for operator assignment. `
+        }Branch data is read-only in this milestone.`}
         actions={
           <Link
             href="/dashboard/admin/branches/create"
@@ -83,8 +56,9 @@ export default function AdminBranchesPage() {
             />
             <Input
               id="branch-search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+              maxLength={100}
               placeholder="Search by name, code, district, or area"
               className="h-9 pl-8"
             />
@@ -92,20 +66,11 @@ export default function AdminBranchesPage() {
         </div>
       </div>
 
-      {isLoading ? <LoadingState label="Loading branches..." /> : null}
-      {!isLoading && error ? (
-        <ErrorState
-          message={error}
-          onRetry={() => {
-            setIsLoading(true);
-            setError(null);
-            setReloadKey((key) => key + 1);
-          }}
-        />
-      ) : null}
+      {isLoading ? <TableSkeleton label="Loading branches..." /> : null}
+      {!isLoading && error ? <ErrorState message={error} onRetry={reload} /> : null}
 
-      {!isLoading && !error ? (
-        filtered.length === 0 ? (
+      {!isLoading && response ? (
+        response.data.length === 0 ? (
           <EmptyState
             icon={Building2}
             title={search ? 'No matching branches' : 'No branches found'}
@@ -139,7 +104,7 @@ export default function AdminBranchesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filtered.map((branch) => (
+                  {response.data.map((branch) => (
                     <tr key={branch._id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3">
                         <p className="font-semibold text-slate-900">{branch.name}</p>
@@ -184,12 +149,23 @@ export default function AdminBranchesPage() {
                 </tbody>
               </table>
             </div>
-            <div className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500">
-              Showing {filtered.length} of {branches.length} branches
-            </div>
+            <Pagination
+              pagination={response.pagination}
+              itemName="branches"
+              update={update}
+              className="border-t border-slate-100"
+            />
           </div>
         )
       ) : null}
     </div>
+  );
+}
+
+export default function AdminBranchesPage() {
+  return (
+    <Suspense fallback={<TableSkeleton label="Loading branches..." />}>
+      <BranchList />
+    </Suspense>
   );
 }

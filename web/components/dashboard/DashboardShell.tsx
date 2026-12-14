@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   Building2,
   ChevronDown,
+  CreditCard,
   Home,
   LayoutDashboard,
   LogOut,
@@ -14,6 +15,7 @@ import {
   Package,
   ShieldCheck,
   UserCircle,
+  UserCog,
   Users,
   X,
   type LucideIcon,
@@ -38,6 +40,8 @@ const NAV_BY_ROLE: Record<AppRole, NavItem[]> = {
     { label: 'Operators', href: '/dashboard/admin/operators', icon: Users },
     { label: 'Branches', href: '/dashboard/admin/branches', icon: Building2 },
     { label: 'Parcels', href: '/dashboard/admin/parcels', icon: Package },
+    { label: 'Payments', href: '/dashboard/admin/payments', icon: CreditCard },
+    { label: 'Users', href: '/dashboard/admin/users', icon: UserCog },
   ],
   OPERATOR: [
     { label: 'Overview', href: '/dashboard/operator', icon: LayoutDashboard },
@@ -51,6 +55,7 @@ const NAV_BY_ROLE: Record<AppRole, NavItem[]> = {
       icon: Package,
     },
     { label: 'My Bookings', href: '/dashboard/customer/parcels', icon: Package },
+    { label: 'Payments', href: '/dashboard/customer/payments', icon: CreditCard },
     { label: 'Track Parcel', href: '/dashboard/customer/track', icon: MapPin },
     { label: 'Profile', href: '/dashboard/customer/profile', icon: UserCircle },
   ],

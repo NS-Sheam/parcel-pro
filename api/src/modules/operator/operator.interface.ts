@@ -1,3 +1,4 @@
+import type { Pagination } from '../../utils/pagination';
 import { UserStatus } from '../../constants/roles';
 
 export interface OperatorBranchSummary {
@@ -27,16 +28,7 @@ export interface OperatorResponse {
   updatedAt: Date | null;
 }
 
-export type OperatorPaginationMeta = {
-  page: number;
-  limit: number;
-  total: number;
-  totalPages: number;
-  hasNextPage: boolean;
-  hasPrevPage: boolean;
-} & Record<string, unknown>;
-
 export interface OperatorListResult {
   items: OperatorResponse[];
-  meta: OperatorPaginationMeta;
+  pagination: Pagination;
 }

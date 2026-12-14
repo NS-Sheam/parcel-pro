@@ -7,7 +7,9 @@ import { HealthRoutes } from '../modules/health/health.route';
 import { OperatorRoutes } from '../modules/operator/operator.route';
 import { OperatorParcelRoutes } from '../modules/parcel/parcel.operator.route';
 import { ParcelRoutes } from '../modules/parcel/parcel.route';
+import { AdminPaymentRoutes } from '../modules/payment/payment.admin.route';
 import { PaymentRoutes } from '../modules/payment/payment.route';
+import { AdminUserRoutes } from '../modules/user/user.admin.route';
 
 interface ModuleRoute {
   path: string;
@@ -32,6 +34,14 @@ const moduleRoutes: ModuleRoute[] = [
   {
     path: '/operator/parcels',
     route: OperatorParcelRoutes,
+  },
+  {
+    path: '/admin/payments',
+    route: AdminPaymentRoutes,
+  },
+  {
+    path: '/admin/users',
+    route: AdminUserRoutes,
   },
   {
     path: '/admin/operators',

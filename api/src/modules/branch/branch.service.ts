@@ -5,7 +5,8 @@ import { recordAudit } from '../audit/audit.service';
 import { User } from '../user/user.model';
 import { IBranch } from './branch.interface';
 import { Branch } from './branch.model';
-import { CreateBranchInput, ListBranchesQuery } from './branch.validation';
+import { CreateBranchInput, ListAdminBranchesQuery, ListBranchesQuery } from './branch.validation';
+import { buildPagination, searchRegex, skipFor } from '../../utils/pagination';
 
 export interface BranchAuditContext {
   actorUserId: string;
@@ -42,19 +43,16 @@ export interface AdminBranchResponse extends IBranch {
   isActive: boolean;
 }
 
-const getAdminBranches = async (): Promise<AdminBranchResponse[]> => {
-  const [branches, operatorCounts] = await Promise.all([
-    Branch.find().sort({ name: 1 }).lean(),
-    User.aggregate<{ _id: unknown; count: number }>([
-      {
-        $match: {
-          role: USER_ROLES.OPERATOR,
-          status: USER_STATUSES.ACTIVE,
-          branchId: { $ne: null },
-        },
+const withOperatorCounts = async <T extends { _id: unknown; isActive?: boolean }>(branches: T[]) => {
+  const operatorCounts = await User.aggregate<{ _id: unknown; count: number }>([
+    {
+      $match: {
+        role: USER_ROLES.OPERATOR,
+        status: USER_STATUSES.ACTIVE,
+        branchId: { $in: branches.map((branch) => branch._id) },
       },
-      { $group: { _id: '$branchId', count: { $sum: 1 } } },
-    ]),
+    },
+    { $group: { _id: '$branchId', count: { $sum: 1 } } },
   ]);
 
   const countMap = new Map(operatorCounts.map((row) => [String(row._id), row.count]));
@@ -64,6 +62,27 @@ const getAdminBranches = async (): Promise<AdminBranchResponse[]> => {
     isActive: branch.isActive !== false,
     operatorCount: countMap.get(String(branch._id)) ?? 0,
   }));
+};
+
+/** Every branch, for selection lists. */
+const getAdminBranches = async (): Promise<AdminBranchResponse[]> =>
+  withOperatorCounts(await Branch.find().sort({ name: 1 }).lean());
+
+const listAdminBranches = async (query: ListAdminBranchesQuery) => {
+  const regex = query.search ? searchRegex(query.search) : null;
+  const filter = regex ? { $or: [{ name: regex }, { branchCode: regex }, { district: regex }, { area: regex }] } : {};
+
+  const [branches, total, active] = await Promise.all([
+    Branch.find(filter).sort({ name: 1, _id: 1 }).skip(skipFor(query)).limit(query.limit).lean(),
+    Branch.countDocuments(filter),
+    Branch.countDocuments({ isActive: { $ne: false } }),
+  ]);
+
+  return {
+    data: await withOperatorCounts(branches),
+    pagination: buildPagination(query, total),
+    summary: { active },
+  };
 };
 
 const createBranch = async (payload: CreateBranchInput, audit: BranchAuditContext): Promise<IBranch> => {
@@ -112,6 +131,7 @@ const getBranchById = async (id: string): Promise<IBranch> => {
 export const BranchService = {
   getAllBranches,
   getAdminBranches,
+  listAdminBranches,
   createBranch,
   getBranchById,
 };

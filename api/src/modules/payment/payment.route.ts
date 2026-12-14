@@ -1,6 +1,9 @@
 import { Router } from 'express';
 
 import { PaymentController } from './payment.controller';
+import { customerPaymentsQuerySchema } from './payment.query.validation';
+import { USER_ROLES } from '../../constants/roles';
+import { authorizeRoles } from '../../middlewares/authorizeRoles';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { authenticate } from '../../middlewares/authenticate';
 import { requireInternalSecret } from '../../middlewares/requireInternalSecret';
@@ -43,6 +46,20 @@ router.get(
   authenticate,
   validateRequest({ params: zodAdapter(sessionIdParamSchema) }),
   PaymentController.getPaymentBySession
+);
+router.get(
+  '/history',
+  authenticate,
+  authorizeRoles(USER_ROLES.CUSTOMER),
+  validateRequest({ query: zodAdapter(customerPaymentsQuerySchema) }),
+  PaymentController.listMyPayments
+);
+router.get(
+  '/history/:id',
+  authenticate,
+  authorizeRoles(USER_ROLES.CUSTOMER),
+  validateRequest({ params: zodAdapter(paymentIdParamSchema) }),
+  PaymentController.getMyPayment
 );
 router.get(
   '/:id',

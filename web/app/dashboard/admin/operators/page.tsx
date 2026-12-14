@@ -1,10 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  ChevronLeft,
-  ChevronRight,
   Plus,
   Search,
   SlidersHorizontal,
@@ -13,39 +11,35 @@ import {
 import { PageHeader } from "@/components/dashboard/PageHeader";
 import { StatusBadge } from "@/components/dashboard/Badges";
 import { EmptyState } from "@/components/dashboard/EmptyState";
-import { ErrorState, LoadingState } from "@/components/dashboard/DataState";
+import { ErrorState } from "@/components/dashboard/DataState";
+import { TableSkeleton } from "@/components/dashboard/DataTable";
+import { Pagination } from "@/components/dashboard/Pagination";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { apiRequest, apiRequestWithMeta } from "@/lib/api";
+import { apiRequest } from "@/lib/api";
 import type { AdminBranch, Operator } from "@/lib/api-types";
-import type { PaginationMeta } from "@/lib/api";
+import { useListQuery, usePaginatedList, useSearchInput } from "@/lib/list-query";
 import { formatDateTime, formatPhone } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const PAGE_SIZE = 10;
-
-export default function AdminOperatorsPage() {
-  const [operators, setOperators] = useState<Operator[]>([]);
-  const [meta, setMeta] = useState<PaginationMeta | null>(null);
+function OperatorList() {
+  const query = useListQuery();
+  const { search, update } = query;
+  const [searchInput, setSearchInput] = useSearchInput(search, update);
   const [branches, setBranches] = useState<AdminBranch[]>([]);
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("");
-  const [branchId, setBranchId] = useState("");
-  const [page, setPage] = useState(1);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
+  const status = query.filter("status", ["ACTIVE", "SUSPENDED", "DEACTIVATED"]);
+  const rawBranchId = query.filter("branchId");
+  const branchId = /^[a-f0-9]{24}$/i.test(rawBranchId) ? rawBranchId : "";
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setSearch(searchInput.trim());
-      setPage(1);
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
+  const { response, isLoading, error, reload } = usePaginatedList<Operator>("/admin/operators", query, {
+    search,
+    status,
+    branchId,
+    sort: "-createdAt",
+  });
+  const operators = response?.data ?? [];
 
   useEffect(() => {
     let cancelled = false;
@@ -69,62 +63,12 @@ export default function AdminOperatorsPage() {
     };
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    const params = new URLSearchParams({
-      page: String(page),
-      limit: String(PAGE_SIZE),
-      sort: "-createdAt",
-    });
-
-    if (search) {
-      params.set("search", search);
-    }
-    if (status) {
-      params.set("status", status);
-    }
-    if (branchId) {
-      params.set("branchId", branchId);
-    }
-
-    const run = async () => {
-      try {
-        const result = await apiRequestWithMeta<Operator[]>(
-          `/admin/operators?${params.toString()}`
-        );
-        if (cancelled) return;
-        setOperators(result.data);
-        setMeta(result.meta ?? null);
-        setError(null);
-      } catch (loadError) {
-        if (cancelled) return;
-        setError(
-          loadError instanceof Error ? loadError.message : "Unable to load operators."
-        );
-      } finally {
-        if (!cancelled) setIsLoading(false);
-      }
-    };
-
-    void run();
-    return () => {
-      cancelled = true;
-    };
-  }, [branchId, page, search, status, reloadKey]);
-
   const hasFilters = search.length > 0 || status.length > 0 || branchId.length > 0;
 
   const clearFilters = () => {
     setSearchInput("");
-    setSearch("");
-    setStatus("");
-    setBranchId("");
-    setPage(1);
+    update({ search: "", status: "", branchId: "" });
   };
-
-  const total = meta?.total ?? 0;
-  const start = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
-  const end = Math.min(page * PAGE_SIZE, total);
 
   return (
     <div>
@@ -171,10 +115,7 @@ export default function AdminOperatorsPage() {
                 id="operator-status"
                 className="h-9"
                 value={status}
-                onChange={(event) => {
-                  setStatus(event.target.value);
-                  setPage(1);
-                }}
+                onChange={(event) => update({ status: event.target.value })}
               >
                 <option value="">All statuses</option>
                 <option value="ACTIVE">Active</option>
@@ -189,10 +130,7 @@ export default function AdminOperatorsPage() {
                 id="operator-branch"
                 className="h-9"
                 value={branchId}
-                onChange={(event) => {
-                  setBranchId(event.target.value);
-                  setPage(1);
-                }}
+                onChange={(event) => update({ branchId: event.target.value })}
               >
                 <option value="">All branches</option>
                 {branches.map((branch) => (
@@ -214,19 +152,10 @@ export default function AdminOperatorsPage() {
         </div>
       </div>
 
-      {isLoading ? <LoadingState label="Loading operators..." /> : null}
-      {!isLoading && error ? (
-        <ErrorState
-          message={error}
-          onRetry={() => {
-            setIsLoading(true);
-            setError(null);
-            setReloadKey((key) => key + 1);
-          }}
-        />
-      ) : null}
+      {isLoading ? <TableSkeleton label="Loading operators..." /> : null}
+      {!isLoading && error ? <ErrorState message={error} onRetry={reload} /> : null}
 
-      {!isLoading && !error ? (
+      {!isLoading && response ? (
         operators.length === 0 ? (
           <EmptyState
             icon={Users}
@@ -314,39 +243,23 @@ export default function AdminOperatorsPage() {
               </table>
             </div>
 
-            <div className="flex flex-col gap-2 border-t border-slate-100 px-4 py-3 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
-              <p>
-                Showing {start}–{end} of {total} operator{total === 1 ? "" : "s"}
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  disabled={!meta?.hasPrevPage}
-                  onClick={() => setPage((current) => Math.max(current - 1, 1))}
-                >
-                  <ChevronLeft className="size-3.5" aria-hidden="true" />
-                  Previous
-                </Button>
-                <span className="px-1">
-                  Page {meta?.page ?? 1} of {Math.max(meta?.totalPages ?? 1, 1)}
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  disabled={!meta?.hasNextPage}
-                  onClick={() => setPage((current) => current + 1)}
-                >
-                  Next
-                  <ChevronRight className="size-3.5" aria-hidden="true" />
-                </Button>
-              </div>
-            </div>
+            <Pagination
+              pagination={response.pagination}
+              itemName="operators"
+              update={update}
+              className="border-t border-slate-100"
+            />
           </div>
         )
       ) : null}
     </div>
+  );
+}
+
+export default function AdminOperatorsPage() {
+  return (
+    <Suspense fallback={<TableSkeleton label="Loading operators..." />}>
+      <OperatorList />
+    </Suspense>
   );
 }

@@ -3,6 +3,7 @@ import { ERROR_CODES } from '../../constants/errorCodes';
 import { AppError } from '../../utils/AppError';
 import { catchAsync } from '../../utils/catchAsync';
 import { sendResponse } from '../../utils/sendResponse';
+import { sendPaginated } from '../../utils/pagination';
 import { OperatorService } from './operator.service';
 import {
   CreateOperatorInput,
@@ -33,12 +34,7 @@ const listOperators = catchAsync(async (req: Request, res: Response): Promise<vo
   const query = (req.validated?.query ?? {}) as ListOperatorsQuery;
   const result = await OperatorService.listOperators(query);
 
-  sendResponse(res, {
-    statusCode: 200,
-    message: 'Operators retrieved successfully',
-    data: result.items,
-    meta: result.meta,
-  });
+  sendPaginated(res, 'Operators retrieved successfully', { data: result.items, pagination: result.pagination });
 });
 
 const getOperator = catchAsync(async (req: Request, res: Response): Promise<void> => {

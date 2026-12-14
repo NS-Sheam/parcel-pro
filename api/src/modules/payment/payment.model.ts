@@ -173,6 +173,7 @@ paymentSchema.index(
     partialFilterExpression: { status: 'SUCCESS' },
   }
 );
+paymentSchema.index({ createdAt: -1 });
 paymentSchema.index({ customerId: 1, createdAt: -1 });
 paymentSchema.index({ status: 1, createdAt: -1 });
 

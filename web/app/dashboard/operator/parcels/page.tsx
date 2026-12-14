@@ -60,6 +60,7 @@ function BranchParcels() {
     return () => clearTimeout(timer);
   }, [searchInput, search]);
 
+  //  ?page=3&limit=10&search=PKG-123&status=IN_TRANSIT
   const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
   if (search) params.set('search', search);
   if (status) params.set('status', status);

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { paginationShape } from '../../utils/pagination';
 
 const BRANCH_PHONE_REGEX = /^[0-9+\-\s()]{6,20}$/;
 
@@ -43,5 +44,13 @@ export const listBranchesQuerySchema = z
   })
   .strict();
 
+export const listAdminBranchesQuerySchema = z
+  .object({
+    ...paginationShape,
+    search: z.string().trim().max(100).optional(),
+  })
+  .strict();
+
+export type ListAdminBranchesQuery = z.infer<typeof listAdminBranchesQuerySchema>;
 export type CreateBranchInput = z.infer<typeof createBranchSchema>;
 export type ListBranchesQuery = z.infer<typeof listBranchesQuerySchema>;

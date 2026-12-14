@@ -1,12 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
   ArrowRight,
-  ChevronLeft,
-  ChevronRight,
   CreditCard,
   Eye,
   Package,
@@ -15,7 +13,9 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { ErrorState, LoadingState } from "@/components/dashboard/DataState";
+import { ErrorState } from "@/components/dashboard/DataState";
+import { TableSkeleton } from "@/components/dashboard/DataTable";
+import { Pagination } from "@/components/dashboard/Pagination";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { PageHeader } from "@/components/dashboard/PageHeader";
 import {
@@ -27,11 +27,8 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { ApiError, apiRequest } from "@/lib/api";
-import type {
-  CustomerParcel,
-  CustomerParcelsResponse,
-} from "@/lib/api-types";
+import type { CustomerParcel } from "@/lib/api-types";
+import { useListQuery, usePaginatedList, useSearchInput } from "@/lib/list-query";
 import { formatDateTime, formatPhone } from "@/lib/format";
 import {
   formatBDT,
@@ -41,87 +38,39 @@ import {
 } from "@/lib/parcel-payment";
 import { cn } from "@/lib/utils";
 
-const PAGE_SIZE = 10;
+const SHIPMENT_STATUSES = [
+  "BOOKED",
+  "RECEIVED_AT_ORIGIN",
+  "IN_TRANSIT",
+  "RECEIVED_AT_DESTINATION",
+  "OUT_FOR_DELIVERY",
+  "DELIVERY_FAILED",
+  "DELIVERED",
+  "RETURN_TO_SENDER",
+  "CANCELLED",
+];
 
-export default function CustomerMyBookingsPage() {
-  const [parcels, setParcels] = useState<CustomerParcel[]>([]);
-  const [pagination, setPagination] = useState({
-    page: 1,
-    limit: PAGE_SIZE,
-    total: 0,
-    totalPages: 0,
+function BookingList() {
+  const query = useListQuery();
+  const { search, update } = query;
+  const [searchInput, setSearchInput] = useSearchInput(search, update);
+  const status = query.filter("status", SHIPMENT_STATUSES);
+  const paymentMethod = query.filter("paymentMethod", ["PREPAID", "COD"]);
+  const paymentStatus = query.filter("paymentStatus", ["PENDING", "PAID", "FAILED", "REFUNDED", "NOT_REQUIRED"]);
+
+  const { response, isLoading, error, reload } = usePaginatedList<CustomerParcel>("/parcels/my-parcels", query, {
+    search,
+    status,
+    paymentMethod,
+    paymentStatus,
   });
-
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState("");
-  const [paymentStatus, setPaymentStatus] = useState("");
-  const [page, setPage] = useState(1);
-
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
+  const parcels = response?.data ?? [];
 
   const [payingParcelId, setPayingParcelId] = useState<string | null>(null);
   const [paymentNotice, setPaymentNotice] = useState<{
     trackingId: string;
     message: string;
   } | null>(null);
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setSearch(searchInput.trim());
-      setPage(1);
-    }, 300);
-
-    return () => clearTimeout(timer);
-  }, [searchInput]);
-
-  useEffect(() => {
-    let active = true;
-
-    async function loadBookings() {
-      setIsLoading(true);
-      setError(null);
-
-      try {
-        const params = new URLSearchParams({
-          page: String(page),
-          limit: String(PAGE_SIZE),
-        });
-
-        if (search) params.set("search", search);
-        if (status) params.set("status", status);
-        if (paymentMethod) params.set("paymentMethod", paymentMethod);
-        if (paymentStatus) params.set("paymentStatus", paymentStatus);
-
-        const data = await apiRequest<CustomerParcelsResponse>(
-          `/parcels/my-parcels?${params.toString()}`
-        );
-
-        if (!active) return;
-
-        setParcels(data.parcels);
-        setPagination(data.pagination);
-      } catch (err) {
-        if (!active) return;
-        setError(
-          err instanceof ApiError
-            ? err.message
-            : "Failed to load your bookings."
-        );
-      } finally {
-        if (active) setIsLoading(false);
-      }
-    }
-
-    loadBookings();
-
-    return () => {
-      active = false;
-    };
-  }, [page, search, status, paymentMethod, paymentStatus, reloadKey]);
 
   const handlePay = async (parcel: CustomerParcel) => {
     setPayingParcelId(parcel._id);
@@ -144,17 +93,9 @@ export default function CustomerMyBookingsPage() {
 
   const clearFilters = () => {
     setSearchInput("");
-    setSearch("");
-    setStatus("");
-    setPaymentMethod("");
-    setPaymentStatus("");
-    setPage(1);
+    update({ search: "", status: "", paymentMethod: "", paymentStatus: "" });
   };
 
-  const total = pagination.total;
-  const totalPages = Math.max(1, pagination.totalPages || 1);
-  const start = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
-  const end = Math.min(page * PAGE_SIZE, total);
   const unpaidCount = parcels.filter(canPayPrepaidParcel).length;
 
   return (
@@ -248,10 +189,7 @@ export default function CustomerMyBookingsPage() {
                 id="booking-status"
                 className="h-9"
                 value={status}
-                onChange={(event) => {
-                  setStatus(event.target.value);
-                  setPage(1);
-                }}
+                onChange={(event) => update({ status: event.target.value })}
               >
                 <option value="">All statuses</option>
                 <option value="BOOKED">Booked</option>
@@ -274,10 +212,7 @@ export default function CustomerMyBookingsPage() {
                 id="booking-payment-method"
                 className="h-9"
                 value={paymentMethod}
-                onChange={(event) => {
-                  setPaymentMethod(event.target.value);
-                  setPage(1);
-                }}
+                onChange={(event) => update({ paymentMethod: event.target.value })}
               >
                 <option value="">All methods</option>
                 <option value="PREPAID">Prepaid</option>
@@ -291,10 +226,7 @@ export default function CustomerMyBookingsPage() {
                 id="booking-payment-status"
                 className="h-9"
                 value={paymentStatus}
-                onChange={(event) => {
-                  setPaymentStatus(event.target.value);
-                  setPage(1);
-                }}
+                onChange={(event) => update({ paymentStatus: event.target.value })}
               >
                 <option value="">All payment states</option>
                 <option value="PENDING">Unpaid / Pending</option>
@@ -320,18 +252,11 @@ export default function CustomerMyBookingsPage() {
         </div>
       </div>
 
-      {isLoading ? <LoadingState label="Loading your bookings..." /> : null}
+      {isLoading ? <TableSkeleton label="Loading your bookings..." /> : null}
 
-      {!isLoading && error ? (
-        <ErrorState
-          message={error}
-          onRetry={() => {
-            setReloadKey((key) => key + 1);
-          }}
-        />
-      ) : null}
+      {!isLoading && error ? <ErrorState message={error} onRetry={reload} /> : null}
 
-      {!isLoading && !error ? (
+      {!isLoading && response ? (
         parcels.length === 0 ? (
           <EmptyState
             icon={Package}
@@ -603,43 +528,23 @@ export default function CustomerMyBookingsPage() {
               })}
             </div>
 
-            {/* Pagination */}
-            <div className="flex flex-col items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 shadow-sm sm:flex-row">
-              <p>
-                Showing <span className="font-semibold">{start}</span>–
-                <span className="font-semibold">{end}</span> of{" "}
-                <span className="font-semibold">{total}</span> bookings
-              </p>
-
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  <ChevronLeft className="size-3.5" aria-hidden="true" />
-                  Previous
-                </Button>
-                <span className="px-1 font-medium">
-                  Page {page} of {totalPages}
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                >
-                  Next
-                  <ChevronRight className="size-3.5" aria-hidden="true" />
-                </Button>
-              </div>
-            </div>
+            <Pagination
+              pagination={response.pagination}
+              itemName="bookings"
+              update={update}
+              className="rounded-xl border border-slate-200 bg-white shadow-sm"
+            />
           </div>
         )
       ) : null}
     </div>
+  );
+}
+
+export default function CustomerMyBookingsPage() {
+  return (
+    <Suspense fallback={<TableSkeleton label="Loading your bookings..." />}>
+      <BookingList />
+    </Suspense>
   );
 }

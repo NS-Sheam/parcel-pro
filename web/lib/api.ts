@@ -12,13 +12,17 @@ export interface ApiErrorDetail {
   message: string;
 }
 
-export interface PaginationMeta {
+export interface Pagination {
   page: number;
   limit: number;
   total: number;
   totalPages: number;
-  hasNextPage: boolean;
-  hasPrevPage: boolean;
+}
+
+export interface Paginated<T, S = undefined> {
+  data: T[];
+  pagination: Pagination;
+  summary?: S;
 }
 
 interface ApiErrorBody {
@@ -34,7 +38,6 @@ interface ApiSuccessBody<T> {
   success: true;
   message: string;
   data: T;
-  meta?: PaginationMeta;
 }
 
 export class ApiError extends Error {
@@ -130,10 +133,8 @@ export const apiRequest = async <T>(path: string, init?: RequestInit): Promise<T
   return body.data;
 };
 
-export const apiRequestWithMeta = async <T>(
-  path: string,
-  init?: RequestInit
-): Promise<{ data: T; meta: PaginationMeta | undefined }> => {
-  const body = await request<T>(path, init);
-  return { data: body.data, meta: body.meta };
+/** For list endpoints, which return `pagination` (and sometimes `summary`) beside `data`. */
+export const apiRequestPaginated = async <T, S = undefined>(path: string): Promise<Paginated<T, S>> => {
+  const body = (await request<T[]>(path)) as ApiSuccessBody<T[]> & Paginated<T, S>;
+  return { data: body.data, pagination: body.pagination, summary: body.summary };
 };

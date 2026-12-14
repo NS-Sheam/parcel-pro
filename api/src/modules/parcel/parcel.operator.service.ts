@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { ERROR_CODES } from '../../constants/errorCodes';
 import { AppError } from '../../utils/AppError';
+import { buildPagination, skipFor } from '../../utils/pagination';
 import '../branch/branch.model';
 import { IParcel, Parcel, PARCEL_STATUSES, ParcelStatus } from './parcel.model';
 import { escapeRegex, MAX_DELIVERY_ATTEMPTS, ParcelAuditContext, ParcelService } from './parcel.service';
@@ -77,24 +78,19 @@ const listParcels = async (branchId: string, { page, limit, search, status }: Li
     ...(search ? { trackingId: new RegExp(escapeRegex(search), 'i') } : {}),
   };
 
-  // total: 100
-  // page limit: 10
-  // skip: (3-1) * 10 = 20 for page 3
-  // skip: (5-1) * 10 = 40 for page 5
-
   const [parcels, total] = await Promise.all([
     Parcel.find(filter)
       .select(LIST_FIELDS)
       .populate('originBranch', 'name branchCode district')
       .populate('destinationBranch', 'name branchCode district')
       .sort({ updatedAt: -1, _id: -1 })
-      .skip((page - 1) * limit)
+      .skip(skipFor({ page, limit }))
       .limit(limit)
       .lean(),
     Parcel.countDocuments(filter),
   ]);
 
-  return { parcels, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
+  return { data: parcels, pagination: buildPagination({ page, limit }, total) };
 };
 
 const getParcel = async (parcelId: string, branchId: string) => {

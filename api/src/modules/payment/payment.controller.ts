@@ -1,6 +1,9 @@
 import type { Request, Response } from 'express';
 
 import { PaymentService } from './payment.service';
+import { PaymentQueryService } from './payment.query.service';
+import type { PaymentListQuery } from './payment.query.validation';
+import { sendPaginated } from '../../utils/pagination';
 import type { PrepareCheckoutInput, RegisterAttemptInput, SettleCheckoutInput } from './payment.validation';
 
 import { catchAsync } from '../../utils/catchAsync';
@@ -33,7 +36,21 @@ const getPaymentById = catchAsync(async (req: Request, res: Response) => {
   sendResponse(res, { statusCode: 200, message: 'Payment retrieved successfully', data });
 });
 
+// The customer is always the signed-in user; nothing in the request can change that.
+const listMyPayments = catchAsync(async (req: Request, res: Response) => {
+  const result = await PaymentQueryService.list(req.validated?.query as PaymentListQuery, { customerId: req.user!.id });
+  sendPaginated(res, 'Your payments retrieved successfully', result);
+});
+
+const getMyPayment = catchAsync(async (req: Request, res: Response) => {
+  const { id } = req.validated?.params as { id: string };
+  const data = await PaymentQueryService.getDetail(id, { customerId: req.user!.id });
+  sendResponse(res, { statusCode: 200, message: 'Payment retrieved successfully', data });
+});
+
 export const PaymentController = {
+  listMyPayments,
+  getMyPayment,
   prepareCheckout,
   registerAttempt,
   settleCheckout,

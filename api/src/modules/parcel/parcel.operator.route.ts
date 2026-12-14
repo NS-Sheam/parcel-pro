@@ -8,6 +8,7 @@ import { zodValidator } from '../../middlewares/validateZod';
 import { AppError } from '../../utils/AppError';
 import { catchAsync } from '../../utils/catchAsync';
 import { sendResponse } from '../../utils/sendResponse';
+import { sendPaginated } from '../../utils/pagination';
 import { OperatorParcelService } from './parcel.operator.service';
 import {
   ListOperatorParcelsQuery,
@@ -36,7 +37,7 @@ router.get(
       getBranchId(req),
       req.validated?.query as ListOperatorParcelsQuery
     );
-    sendResponse(res, { statusCode: 200, message: 'Branch parcels retrieved successfully', data });
+    sendPaginated(res, 'Branch parcels retrieved successfully', data);
   })
 );
 

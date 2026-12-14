@@ -2,13 +2,13 @@ import { Types } from 'mongoose';
 import { ERROR_CODES } from '../../constants/errorCodes';
 import { USER_ROLES, USER_STATUSES, UserStatus } from '../../constants/roles';
 import { AppError } from '../../utils/AppError';
+import { buildPagination, searchRegex, skipFor } from '../../utils/pagination';
 import { deleteAuthUserRecords, deleteUserSessions } from '../../utils/sessionCleanup';
 import { Branch } from '../branch/branch.model';
 import { User } from '../user/user.model';
 import { recordAudit } from '../audit/audit.service';
 import {
   OperatorListResult,
-  OperatorPaginationMeta,
   OperatorResponse,
 } from './operator.interface';
 import {
@@ -52,10 +52,6 @@ export interface AuditContext {
   ipAddress?: string;
   userAgent?: string;
 }
-
-const escapeRegex = (value: string): string => {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-};
 
 const branchSummary = (branch?: LeanBranch | null): OperatorResponse['branch'] => {
   if (!branch) {
@@ -142,22 +138,6 @@ const findActiveBranchOrThrow = async (branchId: string): Promise<LeanBranch> =>
   return branch;
 };
 
-const buildPaginationMeta = (
-  page: number,
-  limit: number,
-  total: number
-): OperatorPaginationMeta => {
-  const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
-  return {
-    page,
-    limit,
-    total,
-    totalPages,
-    hasNextPage: page < totalPages,
-    hasPrevPage: page > 1 && totalPages > 0,
-  };
-};
-
 const buildSort = (sort: ListOperatorsQuery['sort']): Record<string, 1 | -1> => {
   if (sort.startsWith('-')) {
     return { [sort.slice(1)]: -1, _id: -1 };
@@ -177,16 +157,15 @@ const listOperators = async (query: ListOperatorsQuery): Promise<OperatorListRes
   }
 
   if (query.search) {
-    const regex = new RegExp(escapeRegex(query.search), 'i');
+    const regex = searchRegex(query.search);
     filter.$or = [{ name: regex }, { email: regex }];
   }
 
-  const skip = (query.page - 1) * query.limit;
 
   const [users, total] = await Promise.all([
     User.find(filter)
       .sort(buildSort(query.sort))
-      .skip(skip)
+      .skip(skipFor(query))
       .limit(query.limit)
       .lean() as unknown as Promise<LeanUser[]>,
     User.countDocuments(filter),
@@ -202,7 +181,7 @@ const listOperators = async (query: ListOperatorsQuery): Promise<OperatorListRes
 
   return {
     items,
-    meta: buildPaginationMeta(query.page, query.limit, total),
+    pagination: buildPagination(query, total),
   };
 };
 

@@ -4,6 +4,7 @@ import { USER_ROLES } from '../../constants/roles';
 import { AppError } from '../../utils/AppError';
 import { catchAsync } from '../../utils/catchAsync';
 import { sendResponse } from '../../utils/sendResponse';
+import { sendPaginated } from '../../utils/pagination';
 import { ParcelService, ParcelAuditContext } from './parcel.service';
 import { ParcelTrackingService } from './parcel.tracking.service';
 import {
@@ -47,11 +48,7 @@ const listParcels = catchAsync(async (req: Request, res: Response): Promise<void
 
   const result = await ParcelService.listParcels(query);
 
-  sendResponse(res, {
-    statusCode: 200,
-    message: 'Parcels retrieved successfully',
-    data: result,
-  });
+  sendPaginated(res, 'Parcels retrieved successfully', result);
 });
 
 const getParcelById = catchAsync(async (req: Request, res: Response): Promise<void> => {
@@ -99,11 +96,7 @@ const getMyParcels = catchAsync(async (req: Request, res: Response): Promise<voi
 
   const result = await ParcelService.getCustomerParcels(audit.actorUserId, query);
 
-  sendResponse(res, {
-    statusCode: 200,
-    message: 'Your parcels retrieved successfully',
-    data: result,
-  });
+  sendPaginated(res, 'Your parcels retrieved successfully', result);
 });
 
 const getParcelsByBranch = catchAsync(async (req: Request, res: Response): Promise<void> => {
@@ -112,11 +105,7 @@ const getParcelsByBranch = catchAsync(async (req: Request, res: Response): Promi
 
   const result = await ParcelService.getParcelsByBranch(branchId, query);
 
-  sendResponse(res, {
-    statusCode: 200,
-    message: 'Branch parcels retrieved successfully',
-    data: result,
-  });
+  sendPaginated(res, 'Branch parcels retrieved successfully', result);
 });
 
 const updateParcelStatus = catchAsync(async (req: Request, res: Response): Promise<void> => {

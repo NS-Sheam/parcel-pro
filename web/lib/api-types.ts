@@ -1,4 +1,14 @@
-import type { AppRole, AppUserStatus } from "./roles";
+import type { AppRole, AppUserStatus } from './roles';
+
+export interface OperatorParcelsResponse {
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+  parcels: OperatorParcelSummary[];
+}
 
 export interface BranchSummary {
   _id: string;
@@ -29,7 +39,7 @@ export interface Operator {
   email: string;
   phone: string | null;
   image: string | null;
-  role: "OPERATOR";
+  role: 'OPERATOR';
   status: AppUserStatus;
   branch: BranchSummary | null;
   branchAssignedAt: string | null;
@@ -112,24 +122,19 @@ export interface OperatorDashboard {
 }
 
 export type ParcelStatus =
-  | "BOOKED"
-  | "RECEIVED_AT_ORIGIN"
-  | "IN_TRANSIT"
-  | "RECEIVED_AT_DESTINATION"
-  | "OUT_FOR_DELIVERY"
-  | "DELIVERY_FAILED"
-  | "DELIVERED"
-  | "RETURN_TO_SENDER"
-  | "CANCELLED";
+  | 'BOOKED'
+  | 'RECEIVED_AT_ORIGIN'
+  | 'IN_TRANSIT'
+  | 'RECEIVED_AT_DESTINATION'
+  | 'OUT_FOR_DELIVERY'
+  | 'DELIVERY_FAILED'
+  | 'DELIVERED'
+  | 'RETURN_TO_SENDER'
+  | 'CANCELLED';
 
-export type ParcelPaymentMethod = "PREPAID" | "COD";
+export type ParcelPaymentMethod = 'PREPAID' | 'COD';
 
-export type ParcelPaymentStatus =
-  | "PENDING"
-  | "PAID"
-  | "FAILED"
-  | "REFUNDED"
-  | "NOT_REQUIRED";
+export type ParcelPaymentStatus = 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED' | 'NOT_REQUIRED';
 
 export interface ParcelBranchRef {
   _id: string;
@@ -191,31 +196,15 @@ export interface CustomerParcel {
   updatedAt: string;
 }
 
-export interface CustomerParcelsResponse {
-  parcels: CustomerParcel[];
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  };
-}
-
-export type PaymentAttemptStatus =
-  | "INITIATED"
-  | "PENDING"
-  | "SUCCESS"
-  | "FAILED"
-  | "CANCELLED"
-  | "EXPIRED";
+export type PaymentAttemptStatus = 'INITIATED' | 'PENDING' | 'SUCCESS' | 'FAILED' | 'CANCELLED' | 'EXPIRED';
 
 export interface PaymentView {
   payment: {
     _id: string;
     status: PaymentAttemptStatus;
-    provider: "STRIPE" | "SSLCOMMERZ";
+    provider: 'STRIPE' | 'SSLCOMMERZ';
     amountPoisha: number;
-    currency: "BDT";
+    currency: 'BDT';
     transactionId: string | null;
     initiatedAt: string;
     completedAt: string | null;
@@ -223,17 +212,17 @@ export interface PaymentView {
   };
   parcel: Pick<
     CustomerParcel,
-    | "_id"
-    | "trackingId"
-    | "status"
-    | "paymentStatus"
-    | "paymentMethod"
-    | "originBranch"
-    | "destinationBranch"
-    | "description"
-    | "weight"
-    | "price"
-    | "createdAt"
+    | '_id'
+    | 'trackingId'
+    | 'status'
+    | 'paymentStatus'
+    | 'paymentMethod'
+    | 'originBranch'
+    | 'destinationBranch'
+    | 'description'
+    | 'weight'
+    | 'price'
+    | 'createdAt'
   > & { recipient: { name: string; district: string } };
 }
 
@@ -261,7 +250,7 @@ export interface TrackingResult {
   /** Present only for the customer who booked the parcel. */
   private?: {
     parcelId: string;
-    recipient: CustomerParcel["recipient"];
+    recipient: CustomerParcel['recipient'];
     description: string;
     weight: number;
     paymentMethod: ParcelPaymentMethod;
@@ -285,13 +274,8 @@ export interface OperatorParcelSummary {
   updatedAt: string;
 }
 
-export interface OperatorParcelsResponse {
-  parcels: OperatorParcelSummary[];
-  pagination: CustomerParcelsResponse["pagination"];
-}
-
 export interface OperatorParcelDetail {
-  parcel: Omit<CustomerParcel, "price" | "customer"> & {
+  parcel: Omit<CustomerParcel, 'price' | 'customer'> & {
     customer: { _id: string; name: string; phone?: string } | null;
   };
   isOriginBranch: boolean;
@@ -300,4 +284,73 @@ export interface OperatorParcelDetail {
   actions: ParcelStatus[];
   blockedReason: string | null;
   history: TrackingEvent[];
+}
+
+export type PaymentViewStatus = 'SUCCESS' | 'PENDING' | 'FAILED' | 'CANCELLED' | 'EXPIRED' | 'REFUNDED';
+export type PaymentProvider = 'STRIPE' | 'SSLCOMMERZ';
+
+export interface PaymentRow {
+  _id: string;
+  transactionId: string | null;
+  provider: PaymentProvider;
+  amountPoisha: number;
+  status: PaymentViewStatus;
+  date: string;
+  needsReview: boolean;
+  parcel: {
+    _id: string;
+    trackingId: string;
+    status: ParcelStatus;
+    originBranch: { name: string; district: string } | null;
+    destinationBranch: { name: string; district: string } | null;
+  } | null;
+  /** Present in Admin responses only. */
+  customer?: { name: string; email: string } | null;
+}
+
+export interface PaymentDetail extends Omit<PaymentRow, 'customer'> {
+  initiatedAt: string;
+  completedAt: string | null;
+  currency: string;
+  booking: {
+    recipientName: string;
+    recipientDistrict: string;
+    description: string;
+    weight: number;
+    totalCharge: number;
+    paymentMethod: ParcelPaymentMethod;
+    paymentStatus: ParcelPaymentStatus;
+    bookedAt: string;
+  } | null;
+  customer?: { _id: string; name: string; email: string; phone: string | null } | null;
+  sessionId?: string | null;
+  attemptNumber?: number;
+  failureReason?: string | null;
+}
+
+export interface PaymentSummary {
+  totalTransactions: number;
+  collectedPoisha: number;
+  successful: number;
+  pending: number;
+  failed: number;
+  refunded: number;
+  refundedPoisha: number;
+  needsReview: number;
+}
+
+export interface AdminUser {
+  _id: string;
+  name: string;
+  email: string;
+  phone?: string;
+  role: 'ADMIN' | 'OPERATOR' | 'CUSTOMER';
+  status: 'ACTIVE' | 'SUSPENDED' | 'DEACTIVATED';
+  branch: { _id: string; name: string; branchCode: string; district: string } | null;
+  branchAssignedAt?: string | null;
+  lastLoginAt?: string | null;
+  suspendedAt?: string | null;
+  deactivatedAt?: string | null;
+  statusReason?: string | null;
+  createdAt: string;
 }

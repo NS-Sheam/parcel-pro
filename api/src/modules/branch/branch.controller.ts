@@ -4,7 +4,8 @@ import { AppError } from '../../utils/AppError';
 import { catchAsync } from '../../utils/catchAsync';
 import { sendResponse } from '../../utils/sendResponse';
 import { BranchService } from './branch.service';
-import { CreateBranchInput, ListBranchesQuery } from './branch.validation';
+import { CreateBranchInput, listAdminBranchesQuerySchema, ListBranchesQuery } from './branch.validation';
+import { sendPaginated } from '../../utils/pagination';
 
 const getAllBranches = catchAsync(async (req: Request, res: Response): Promise<void> => {
   const query = (req.validated?.query ?? {}) as ListBranchesQuery;
@@ -17,7 +18,17 @@ const getAllBranches = catchAsync(async (req: Request, res: Response): Promise<v
   });
 });
 
-const getAdminBranches = catchAsync(async (_req: Request, res: Response): Promise<void> => {
+const getAdminBranches = catchAsync(async (req: Request, res: Response): Promise<void> => {
+  // With no query string this returns every branch (used by dropdowns).
+  if (Object.keys(req.query).length > 0) {
+    const query = listAdminBranchesQuerySchema.safeParse(req.query);
+    if (!query.success) {
+      throw new AppError(400, 'Validation failed', ERROR_CODES.VALIDATION_ERROR);
+    }
+    sendPaginated(res, 'Branches retrieved successfully', await BranchService.listAdminBranches(query.data));
+    return;
+  }
+
   const result = await BranchService.getAdminBranches();
 
   sendResponse(res, {
