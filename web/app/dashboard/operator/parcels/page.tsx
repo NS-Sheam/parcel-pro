@@ -1,32 +1,32 @@
-"use client";
+'use client';
 
-import { Suspense, useEffect, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, Package, Search } from "lucide-react";
-import { ErrorState, LoadingState } from "@/components/dashboard/DataState";
-import { EmptyState } from "@/components/dashboard/EmptyState";
-import { PageHeader } from "@/components/dashboard/PageHeader";
-import { formatParcelStatusLabel } from "@/components/dashboard/ParcelBadges";
-import { OperatorParcelList } from "@/components/operator/OperatorParcelList";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
-import { ApiError, apiRequest } from "@/lib/api";
-import type { OperatorParcelsResponse, ParcelStatus } from "@/lib/api-types";
+import { Suspense, useEffect, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { ChevronLeft, ChevronRight, Package, Search } from 'lucide-react';
+import { ErrorState, LoadingState } from '@/components/dashboard/DataState';
+import { EmptyState } from '@/components/dashboard/EmptyState';
+import { PageHeader } from '@/components/dashboard/PageHeader';
+import { formatParcelStatusLabel } from '@/components/dashboard/ParcelBadges';
+import { OperatorParcelList } from '@/components/operator/OperatorParcelList';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
+import { ApiError, apiRequest } from '@/lib/api';
+import type { OperatorParcelsResponse, ParcelStatus } from '@/lib/api-types';
 
 const PAGE_SIZE = 10;
 
 const STATUSES: ParcelStatus[] = [
-  "BOOKED",
-  "RECEIVED_AT_ORIGIN",
-  "IN_TRANSIT",
-  "RECEIVED_AT_DESTINATION",
-  "OUT_FOR_DELIVERY",
-  "DELIVERY_FAILED",
-  "DELIVERED",
-  "RETURN_TO_SENDER",
-  "CANCELLED",
+  'BOOKED',
+  'RECEIVED_AT_ORIGIN',
+  'IN_TRANSIT',
+  'RECEIVED_AT_DESTINATION',
+  'OUT_FOR_DELIVERY',
+  'DELIVERY_FAILED',
+  'DELIVERED',
+  'RETURN_TO_SENDER',
+  'CANCELLED',
 ];
 
 type Result = { key: string; data?: OperatorParcelsResponse; error?: string };
@@ -34,11 +34,11 @@ type Result = { key: string; data?: OperatorParcelsResponse; error?: string };
 function BranchParcels() {
   const router = useRouter();
   const pathname = usePathname();
-  const rawStatus = useSearchParams().get("status");
-  const status = STATUSES.find((value) => value === rawStatus) ?? "";
+  const rawStatus = useSearchParams().get('status');
+  const status = STATUSES.find((value) => value === rawStatus) ?? '';
 
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pageStatus, setPageStatus] = useState(status);
   const [reloadKey, setReloadKey] = useState(0);
@@ -61,8 +61,8 @@ function BranchParcels() {
   }, [searchInput, search]);
 
   const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
-  if (search) params.set("search", search);
-  if (status) params.set("status", status);
+  if (search) params.set('search', search);
+  if (status) params.set('status', status);
   const query = params.toString();
   const key = `${query}#${reloadKey}`;
 
@@ -73,7 +73,7 @@ function BranchParcels() {
       .catch(
         (error: unknown) =>
           active &&
-          setResult({ key, error: error instanceof ApiError ? error.message : "Unable to load branch parcels." })
+          setResult({ key, error: error instanceof ApiError ? error.message : 'Unable to load branch parcels.' })
       );
     return () => {
       active = false;
@@ -126,15 +126,18 @@ function BranchParcels() {
       {!current ? (
         <LoadingState label="Loading branch parcels..." />
       ) : current.error || !current.data ? (
-        <ErrorState message={current.error ?? "Unable to load branch parcels."} onRetry={() => setReloadKey((k) => k + 1)} />
+        <ErrorState
+          message={current.error ?? 'Unable to load branch parcels.'}
+          onRetry={() => setReloadKey((k) => k + 1)}
+        />
       ) : current.data.parcels.length === 0 ? (
         <EmptyState
           icon={Package}
           title="No parcels found"
           description={
             search || status
-              ? "No parcels at your branch match these filters."
-              : "Parcels sent from or to your branch will appear here."
+              ? 'No parcels at your branch match these filters.'
+              : 'Parcels sent from or to your branch will appear here.'
           }
         />
       ) : (
@@ -142,7 +145,7 @@ function BranchParcels() {
           <OperatorParcelList parcels={current.data.parcels} />
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-3 text-sm text-slate-500">
             <p>
-              {pagination?.total} {pagination?.total === 1 ? "parcel" : "parcels"} · page {page} of{" "}
+              {pagination?.total} {pagination?.total === 1 ? 'parcel' : 'parcels'} · page {page} of{' '}
               {Math.max(1, pagination?.totalPages ?? 1)}
             </p>
             <div className="flex gap-2">

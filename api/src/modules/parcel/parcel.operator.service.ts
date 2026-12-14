@@ -32,8 +32,7 @@ type ActionSource = Pick<
   'status' | 'paymentMethod' | 'paymentStatus' | 'deliveryAttempts' | 'originBranch' | 'destinationBranch'
 >;
 
-const idOf = (branch: unknown): string =>
-  String((branch as { _id?: Types.ObjectId })?._id ?? branch);
+const idOf = (branch: unknown): string => String((branch as { _id?: Types.ObjectId })?._id ?? branch);
 
 export const getAllowedActions = (
   parcel: ActionSource,
@@ -43,8 +42,8 @@ export const getAllowedActions = (
   const isDestination = idOf(parcel.destinationBranch) === branchId;
 
   let actions: ParcelStatus[] = [
-    ...(isOrigin ? (ORIGIN_TRANSITIONS[parcel.status] ?? []) : []),
-    ...(isDestination ? (DESTINATION_TRANSITIONS[parcel.status] ?? []) : []),
+    ...(isOrigin ? ORIGIN_TRANSITIONS[parcel.status] ?? [] : []),
+    ...(isDestination ? DESTINATION_TRANSITIONS[parcel.status] ?? [] : []),
   ];
 
   // Parcels left at three failures before automatic return existed.
@@ -77,6 +76,11 @@ const listParcels = async (branchId: string, { page, limit, search, status }: Li
     ...(status ? { status } : {}),
     ...(search ? { trackingId: new RegExp(escapeRegex(search), 'i') } : {}),
   };
+
+  // total: 100
+  // page limit: 10
+  // skip: (3-1) * 10 = 20 for page 3
+  // skip: (5-1) * 10 = 40 for page 5
 
   const [parcels, total] = await Promise.all([
     Parcel.find(filter)

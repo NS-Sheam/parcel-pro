@@ -58,13 +58,18 @@ router.patch(
   }),
   catchAsync(async (req, res) => {
     const { id } = req.validated?.params as { id: string };
-    const data = await OperatorParcelService.updateStatus(id, getBranchId(req), req.validated?.body as OperatorStatusInput, {
-      actorUserId: req.user!.id,
-      actorRole: req.user!.role,
-      requestId: req.requestId,
-      ipAddress: req.ip,
-      userAgent: req.header('user-agent') ?? undefined,
-    });
+    const data = await OperatorParcelService.updateStatus(
+      id,
+      getBranchId(req),
+      req.validated?.body as OperatorStatusInput,
+      {
+        actorUserId: req.user!.id,
+        actorRole: req.user!.role,
+        requestId: req.requestId,
+        ipAddress: req.ip,
+        userAgent: req.header('user-agent') ?? undefined,
+      }
+    );
     sendResponse(res, { statusCode: 200, message: 'Parcel status updated successfully', data });
   })
 );
