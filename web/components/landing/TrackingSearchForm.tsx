@@ -1,18 +1,17 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowRight, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-const TRACKING_ID_REGEX = /^[A-Z0-9]{12,16}$/;
+const TRACKING_ID_REGEX = /^[A-Z0-9-]{5,50}$/;
 
-type LookupState =
-  | { status: "idle" }
-  | { status: "error"; message: string }
-  | { status: "submitted"; trackingId: string };
+type LookupState = { status: "idle" } | { status: "error"; message: string };
 
 export function TrackingSearchForm() {
+  const router = useRouter();
   const [trackingId, setTrackingId] = useState("");
   const [lookupState, setLookupState] = useState<LookupState>({ status: "idle" });
 
@@ -31,14 +30,12 @@ export function TrackingSearchForm() {
     if (!TRACKING_ID_REGEX.test(normalized)) {
       setLookupState({
         status: "error",
-        message:
-          "Tracking IDs are 12–16 uppercase letters and numbers (for example, PX9K4M2T8Q7W).",
+        message: "Tracking IDs contain only letters, numbers and hyphens (PKG-...).",
       });
       return;
     }
 
-    setTrackingId(normalized);
-    setLookupState({ status: "submitted", trackingId: normalized });
+    router.push(`/track?trackingId=${encodeURIComponent(normalized)}`);
   };
 
   return (
@@ -67,10 +64,10 @@ export function TrackingSearchForm() {
                 setLookupState({ status: "idle" });
               }
             }}
-            maxLength={16}
+            maxLength={50}
             autoComplete="off"
             spellCheck={false}
-            placeholder="Enter Tracking ID (e.g. PX9K4M2T8Q7W)"
+            placeholder="Enter Tracking ID (PKG-...)"
             className="h-11 border-0 bg-transparent pl-9 pr-3 font-mono text-sm shadow-none focus-visible:ring-0"
           />
         </div>
@@ -93,25 +90,6 @@ export function TrackingSearchForm() {
           <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
           {lookupState.message}
         </p>
-      )}
-
-      {lookupState.status === "submitted" && (
-        <div
-          role="status"
-          className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-sm text-emerald-950"
-        >
-          <p className="font-medium">
-            Ready to track{" "}
-            <span className="font-mono font-semibold">{lookupState.trackingId}</span>
-          </p>
-          <p className="mt-0.5 text-xs text-emerald-800">
-            Live public tracking lookup will connect to{" "}
-            <code className="rounded bg-emerald-100 px-1 py-0.5 font-mono">
-              /api/v1/tracking/{lookupState.trackingId}
-            </code>{" "}
-            once the tracking module is enabled.
-          </p>
-        </div>
       )}
 
       <p className="mt-2.5 text-xs text-muted-foreground">

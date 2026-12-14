@@ -71,20 +71,7 @@ const buildHeaders = (init?: RequestInit): Headers => {
   return headers;
 };
 
-const request = async <T>(path: string, init?: RequestInit): Promise<ApiSuccessBody<T>> => {
-  const token = await getAuthJwtToken();
-
-  if (!token) {
-    throw new ApiError(
-      401,
-      "Your session has expired. Please sign in again.",
-      "AUTH_UNAUTHORIZED"
-    );
-  }
-
-  const headers = buildHeaders(init);
-  headers.set("Authorization", `Bearer ${token}`);
-
+const send = async <T>(path: string, headers: Headers, init?: RequestInit): Promise<ApiSuccessBody<T>> => {
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
@@ -113,6 +100,29 @@ const request = async <T>(path: string, init?: RequestInit): Promise<ApiSuccessB
   }
 
   return body;
+};
+
+const request = async <T>(path: string, init?: RequestInit): Promise<ApiSuccessBody<T>> => {
+  const token = await getAuthJwtToken();
+
+  if (!token) {
+    throw new ApiError(
+      401,
+      "Your session has expired. Please sign in again.",
+      "AUTH_UNAUTHORIZED"
+    );
+  }
+
+  const headers = buildHeaders(init);
+  headers.set("Authorization", `Bearer ${token}`);
+
+  return send<T>(path, headers, init);
+};
+
+/** For endpoints that are open to signed-out visitors. */
+export const publicApiRequest = async <T>(path: string): Promise<T> => {
+  const body = await send<T>(path, buildHeaders());
+  return body.data;
 };
 
 export const apiRequest = async <T>(path: string, init?: RequestInit): Promise<T> => {

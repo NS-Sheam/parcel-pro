@@ -9,6 +9,7 @@ import {
   Home,
   LayoutDashboard,
   LogOut,
+  MapPin,
   Menu,
   Package,
   ShieldCheck,
@@ -50,6 +51,7 @@ const NAV_BY_ROLE: Record<AppRole, NavItem[]> = {
       icon: Package,
     },
     { label: 'My Bookings', href: '/dashboard/customer/parcels', icon: Package },
+    { label: 'Track Parcel', href: '/dashboard/customer/track', icon: MapPin },
     { label: 'Profile', href: '/dashboard/customer/profile', icon: UserCircle },
   ],
 };

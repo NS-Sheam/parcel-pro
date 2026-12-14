@@ -13,6 +13,7 @@ import {
   Clock,
   Copy,
   CreditCard,
+  History,
   MapPin,
   Package,
   RefreshCw,
@@ -35,7 +36,6 @@ import type { CustomerParcel, ParcelStatus } from '@/lib/api-types';
 import { formatDateTime, formatPhone } from '@/lib/format';
 import { formatBDT, formatPoishaAsBDT, formatWeight, initiateParcelPayment } from '@/lib/parcel-payment';
 import { cn } from '@/lib/utils';
-import { authClient } from '@/lib/auth-client';
 
 const PROGRESS_STEPS: Array<{
   status: ParcelStatus;
@@ -82,9 +82,6 @@ function getStepIndex(status: ParcelStatus): number {
 }
 
 export default function CustomerParcelTrackingPage() {
-  const { data } = authClient.useSession();
-  // console.log(data);
-
   const params = useParams<{ id: string }>();
   const parcelId = typeof params?.id === 'string' ? params.id : '';
 
@@ -140,37 +137,11 @@ export default function CustomerParcelTrackingPage() {
     setIsPaying(true);
     setPaymentNotice(null);
 
-    // const result = await initiateParcelPayment(parcel._id);
-    // if (!result.redirected) {
-    //   setIsPaying(false);
-    //   setPaymentNotice(result.message);
-    // }
-
-    console.log(parcel);
-    // return;
-
-    const result = await fetch(`/api/checkout_sessions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        parcelId: parcel._id,
-        price: parcel.price.deliveryCharge,
-        quantity: 1,
-        title: `Parcel Delivery Charge for ${parcel.trackingId}`,
-        userId: data?.user?.id,
-        email: data?.user?.email,
-      }),
-    });
-
-    const { url, error } = await result.json();
-
-    if (error) {
-      console.error(error);
-      return;
+    const result = await initiateParcelPayment(parcel._id);
+    if (!result.redirected) {
+      setIsPaying(false);
+      setPaymentNotice(result.message);
     }
-    if (url) window.location.assign(url);
   };
 
   if (isLoading) {
@@ -221,6 +192,14 @@ export default function CustomerParcelTrackingPage() {
                 <RefreshCw className="size-3.5" aria-hidden="true" />
                 Refresh
               </Button>
+
+              <Link
+                href={`/dashboard/customer/track?trackingId=${parcel.trackingId}`}
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              >
+                <History className="size-3.5" aria-hidden="true" />
+                Tracking history
+              </Link>
 
               {showPay ? (
                 <Button

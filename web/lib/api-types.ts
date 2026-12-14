@@ -189,10 +189,73 @@ export interface CustomerParcelsResponse {
   };
 }
 
-export interface PaymentInitiateResponse {
-  gatewayUrl?: string;
-  redirectUrl?: string;
-  paymentUrl?: string;
-  transactionId?: string;
-  status?: string;
+export type PaymentAttemptStatus =
+  | "INITIATED"
+  | "PENDING"
+  | "SUCCESS"
+  | "FAILED"
+  | "CANCELLED"
+  | "EXPIRED";
+
+export interface PaymentView {
+  payment: {
+    _id: string;
+    status: PaymentAttemptStatus;
+    provider: "STRIPE" | "SSLCOMMERZ";
+    amountPoisha: number;
+    currency: "BDT";
+    transactionId: string | null;
+    initiatedAt: string;
+    completedAt: string | null;
+    needsReview: boolean;
+  };
+  parcel: Pick<
+    CustomerParcel,
+    | "_id"
+    | "trackingId"
+    | "status"
+    | "paymentStatus"
+    | "paymentMethod"
+    | "originBranch"
+    | "destinationBranch"
+    | "description"
+    | "weight"
+    | "price"
+    | "createdAt"
+  > & { recipient: { name: string; district: string } };
+}
+
+export interface TrackingBranch {
+  name: string;
+  district: string;
+}
+
+export interface TrackingEvent {
+  status: ParcelStatus;
+  at: string;
+  location: TrackingBranch | null;
+  note?: string;
+}
+
+export interface TrackingResult {
+  trackingId: string;
+  status: ParcelStatus;
+  originBranch: TrackingBranch | null;
+  destinationBranch: TrackingBranch | null;
+  currentBranch: TrackingBranch | null;
+  bookedAt: string;
+  updatedAt: string;
+  history: TrackingEvent[];
+  /** Present only for the customer who booked the parcel. */
+  private?: {
+    parcelId: string;
+    recipient: CustomerParcel["recipient"];
+    description: string;
+    weight: number;
+    paymentMethod: ParcelPaymentMethod;
+    paymentStatus: ParcelPaymentStatus;
+    totalCharge: number;
+    deliveryAttempts: number;
+    receiverName: string | null;
+  };
 }
