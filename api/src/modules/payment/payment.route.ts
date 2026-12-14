@@ -3,35 +3,51 @@ import { Router } from 'express';
 import { PaymentController } from './payment.controller';
 import { validateRequest } from '../../middlewares/validateRequest';
 import { authenticate } from '../../middlewares/authenticate';
+import { requireInternalSecret } from '../../middlewares/requireInternalSecret';
 
-import { initiatePaymentSchema, paymentIdParamSchema } from './payment.validation';
+import {
+  paymentIdParamSchema,
+  prepareCheckoutSchema,
+  registerAttemptSchema,
+  sessionIdParamSchema,
+  settleCheckoutSchema,
+} from './payment.validation';
 
 import { zodAdapter } from '../../utils/zodAdapter';
 
 const router = Router();
 
+// Stripe Checkout bookkeeping, callable only by the Next.js server.
 router.post(
-  '/initiate',
-  authenticate,
-  validateRequest({
-    body: zodAdapter(initiatePaymentSchema),
-  }),
-  PaymentController.initiatePayment
+  '/stripe/prepare',
+  requireInternalSecret,
+  validateRequest({ body: zodAdapter(prepareCheckoutSchema) }),
+  PaymentController.prepareCheckout
+);
+router.post(
+  '/stripe/attempts',
+  requireInternalSecret,
+  validateRequest({ body: zodAdapter(registerAttemptSchema) }),
+  PaymentController.registerAttempt
+);
+router.post(
+  '/stripe/settle',
+  requireInternalSecret,
+  validateRequest({ body: zodAdapter(settleCheckoutSchema) }),
+  PaymentController.settleCheckout
 );
 
-// SSLCommerz callbacks
-router.post('/success', PaymentController.success);
-router.post('/fail', PaymentController.fail);
-router.post('/cancel', PaymentController.cancel);
-router.post('/ipn', PaymentController.ipn);
-
-// Get payment details
+// Customer's own payment records
+router.get(
+  '/session/:sessionId',
+  authenticate,
+  validateRequest({ params: zodAdapter(sessionIdParamSchema) }),
+  PaymentController.getPaymentBySession
+);
 router.get(
   '/:id',
   authenticate,
-  validateRequest({
-    params: zodAdapter(paymentIdParamSchema),
-  }),
+  validateRequest({ params: zodAdapter(paymentIdParamSchema) }),
   PaymentController.getPaymentById
 );
 

@@ -8,7 +8,8 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "type-check": "tsc --noEmit",
-    "promote-admin": "tsx src/scripts/promote-admin.ts"
+    "promote-admin": "tsx src/scripts/promote-admin.ts",
+    "sync-paid-parcels": "tsx src/scripts/sync-paid-parcels.ts"
   },
   "keywords": [],
   "author": "",

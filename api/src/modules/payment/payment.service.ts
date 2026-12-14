@@ -1,419 +1,334 @@
-import { randomBytes } from 'crypto';
+import { Types } from 'mongoose';
 
-import { Payment } from './payment.model';
-import { Parcel } from '../parcel/parcel.model';
-import { User } from '../user/user.model';
+import { Payment, PaymentAttemptStatus, PaymentDocument } from './payment.model';
+import { IParcel, Parcel, ParcelStatus } from '../parcel/parcel.model';
+import '../branch/branch.model';
 import { AppError } from '../../utils/AppError';
 import { ERROR_CODES } from '../../constants/errorCodes';
-
-import type { InitiatePaymentInput } from './payment.validation';
-
+import { USER_ROLES } from '../../constants/roles';
 import { recordAudit } from '../audit/audit.service';
-import { sslcommerzClient } from '../../config/sslcommerz';
 
-type PaymentAuditContext = {
-  actorUserId: string;
-  actorRole: string;
-  requestId?: string;
-  ipAddress?: string;
-  userAgent?: string;
-};
+import type { PrepareCheckoutInput, RegisterAttemptInput, SettleCheckoutInput } from './payment.validation';
 
-const generateTransactionId = () => `PAY-${Date.now()}-${randomBytes(8).toString('hex').toUpperCase()}`;
+// Stripe rejects checkouts worth less than US$0.50, which a ৳60 delivery charge is.
+export const MIN_CHECKOUT_AMOUNT_BDT = 70;
 
-const getPaymentAmount = (parcel: any): number => {
-  // Parcel prices are stored in poisha.
-  const amountInPoisha = parcel.price?.total;
+const UNPAYABLE_PARCEL_STATUSES: ParcelStatus[] = ['CANCELLED', 'DELIVERED', 'RETURN_TO_SENDER'];
+const OPEN_ATTEMPT_STATUSES: PaymentAttemptStatus[] = ['INITIATED', 'PENDING'];
 
-  if (!Number.isSafeInteger(amountInPoisha) || amountInPoisha <= 0) {
+const isDuplicateKeyError = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && (error as { code?: number }).code === 11000;
+
+const getChargeAmountPoisha = (parcel: Pick<IParcel, 'price'>): number => {
+  // Parcel prices are stored in BDT; payment records are stored in poisha.
+  const totalBDT = parcel.price?.total;
+
+  if (!Number.isFinite(totalBDT) || totalBDT <= 0) {
     throw new AppError(400, 'Invalid parcel payment amount', ERROR_CODES.VALIDATION_ERROR);
   }
 
-  return amountInPoisha / 100;
+  return Math.round(Math.max(totalBDT, MIN_CHECKOUT_AMOUNT_BDT) * 100);
 };
 
-const verifyTransaction = async (tranId: string, valId?: string) => {
-  if (valId) {
-    return sslcommerzClient.validateByValId(valId);
-  }
+/** Brings the parcel in line with a successful payment. Safe to run repeatedly. */
+const markParcelPaid = (parcelId: Types.ObjectId) =>
+  Parcel.updateOne({ _id: parcelId, paymentStatus: { $nin: ['PAID', 'REFUNDED'] } }, { $set: { paymentStatus: 'PAID' } });
 
-  const query = await sslcommerzClient.queryByTranId(tranId);
-
-  const transaction = query.element?.find((item) => item.tran_id === tranId);
-
-  if (!transaction) {
-    throw new AppError(400, 'Transaction could not be verified with SSLCommerz', ERROR_CODES.PAYMENT_GATEWAY_ERROR);
-  }
-
-  return transaction;
-};
-
-const markPaymentSuccessful = async (payment: any, validation: any) => {
-  const validStatuses = ['VALID', 'VALIDATED'];
-
-  if (!validStatuses.includes(validation.status)) {
-    throw new AppError(400, 'SSLCommerz transaction is not valid', ERROR_CODES.PAYMENT_GATEWAY_ERROR);
-  }
-
-  if (validation.tran_id !== payment.tranId) {
-    throw new AppError(400, 'Transaction ID mismatch', ERROR_CODES.PAYMENT_GATEWAY_ERROR);
-  }
-
-  if (Number(validation.amount).toFixed(2) !== Number(payment.amount).toFixed(2)) {
-    throw new AppError(400, 'Payment amount mismatch', ERROR_CODES.PAYMENT_GATEWAY_ERROR);
-  }
-
-  if (
-    validation.currency !== payment.currency ||
-    (validation.currency_type && validation.currency_type !== payment.currency)
-  ) {
-    throw new AppError(400, 'Payment currency mismatch', ERROR_CODES.PAYMENT_GATEWAY_ERROR);
-  }
-
-  // Only transition a pending attempt once.
-  const updatedPayment = await Payment.findOneAndUpdate(
-    {
-      _id: payment._id,
-      status: 'PENDING',
-    },
-    {
-      $set: {
-        status: 'SUCCESS',
-        valId: validation.val_id,
-        bankTranId: validation.bank_tran_id,
-        reconciliationStatus: 'PENDING',
-      },
-    },
-    { new: true }
-  );
-
-  // A duplicate callback must not process the parcel again.
-  if (!updatedPayment) {
-    const existingPayment = await Payment.findById(payment._id);
-
-    if (existingPayment?.status === 'SUCCESS') {
-      return existingPayment;
-    }
-
-    throw new AppError(409, 'Payment attempt is no longer pending');
-  }
-
-  await Parcel.updateOne(
-    {
-      _id: updatedPayment.parcel,
-      paymentStatus: { $ne: 'PAID' },
-    },
-    {
-      $set: {
-        paymentStatus: 'PAID',
-      },
-    }
-  );
-
-  return updatedPayment;
-};
-
-const initiatePayment = async (payload: InitiatePaymentInput, audit: PaymentAuditContext) => {
-  const { parcelId, idempotencyKey } = payload;
-
-  const parcel = await Parcel.findOne({
-    _id: parcelId,
-    customer: audit.actorUserId,
-  }).lean();
+const findOwnedParcel = async (parcelId: string, userId: string) => {
+  const parcel = await Parcel.findOne({ _id: parcelId, customer: userId }).lean();
 
   if (!parcel) {
-    throw new AppError(404, 'Parcel not found');
+    throw new AppError(404, 'Parcel not found', ERROR_CODES.NOT_FOUND);
+  }
+
+  return parcel;
+};
+
+const getNextAttemptNumber = async (parcelId: string | Types.ObjectId): Promise<number> => {
+  const last = await Payment.findOne({ parcelId }).sort({ attemptNumber: -1 }).select('attemptNumber').lean();
+  return (last?.attemptNumber ?? 0) + 1;
+};
+
+/**
+ * Creates an attempt for a Stripe Checkout session, or returns the one that already
+ * exists for it (concurrent requests and webhook replays land here).
+ */
+const findOrCreateAttempt = async (input: {
+  parcelId: string;
+  userId: string;
+  sessionId: string;
+  amountPoisha: number;
+  gatewayUrl?: string;
+  attemptNumber?: number;
+}): Promise<{ payment: PaymentDocument; created: boolean }> => {
+  let attemptNumber = input.attemptNumber;
+
+  for (let retry = 0; retry < 3; retry += 1) {
+    const existing = await Payment.findOne({ gatewayReference: input.sessionId });
+    if (existing) {
+      return { payment: existing, created: false };
+    }
+
+    try {
+      const payment = await Payment.create({
+        parcelId: input.parcelId,
+        customerId: input.userId,
+        attemptNumber: attemptNumber ?? (await getNextAttemptNumber(input.parcelId)),
+        provider: 'STRIPE',
+        purpose: 'DELIVERY_CHARGE',
+        amountPoisha: input.amountPoisha,
+        currency: 'BDT',
+        status: 'PENDING',
+        reconciliationStatus: 'NONE',
+        idempotencyKey: input.sessionId,
+        gatewayReference: input.sessionId,
+        gatewayUrl: input.gatewayUrl ?? null,
+        initiatedAt: new Date(),
+      });
+      return { payment, created: true };
+    } catch (error) {
+      if (!isDuplicateKeyError(error)) {
+        throw error;
+      }
+      attemptNumber = undefined;
+    }
+  }
+
+  throw new AppError(409, 'Payment attempt could not be recorded. Please try again.', ERROR_CODES.DUPLICATE_RESOURCE);
+};
+
+const prepareCheckout = async ({ parcelId, userId }: PrepareCheckoutInput) => {
+  const parcel = await findOwnedParcel(parcelId, userId);
+
+  if (await Payment.exists({ parcelId: parcel._id, status: 'SUCCESS' })) {
+    await markParcelPaid(parcel._id);
+    throw new AppError(409, 'This parcel has already been paid', ERROR_CODES.PARCEL_ALREADY_PAID);
   }
 
   if (parcel.paymentStatus === 'PAID') {
-    throw new AppError(409, 'This parcel has already been paid');
+    throw new AppError(409, 'This parcel has already been paid', ERROR_CODES.PARCEL_ALREADY_PAID);
   }
 
-  // Online payment is enabled for PREPAID parcels.
-  if (parcel.paymentMethod !== 'PREPAID') {
-    throw new AppError(400, 'Online payment is not available for this payment method', ERROR_CODES.VALIDATION_ERROR);
+  if (
+    parcel.paymentMethod !== 'PREPAID' ||
+    (parcel.paymentStatus !== 'PENDING' && parcel.paymentStatus !== 'FAILED') ||
+    UNPAYABLE_PARCEL_STATUSES.includes(parcel.status)
+  ) {
+    throw new AppError(409, 'Online payment is not available for this parcel', ERROR_CODES.DOMAIN_RULE_VIOLATION);
   }
 
-  const amount = getPaymentAmount(parcel);
-
-  // Reuse an existing attempt for the same idempotency key.
-  if (idempotencyKey) {
-    const existingPayment = await Payment.findOne({
-      customer: audit.actorUserId,
-      idempotencyKey,
-    }).lean();
-
-    if (existingPayment) {
-      if (existingPayment.parcel.toString() !== parcelId) {
-        throw new AppError(409, 'Idempotency key is already associated with another parcel');
-      }
-
-      if (existingPayment.status === 'PENDING' && existingPayment.gatewayUrl) {
-        return {
-          payment: existingPayment,
-          gatewayUrl: existingPayment.gatewayUrl,
-        };
-      }
-
-      if (existingPayment.status === 'SUCCESS') {
-        throw new AppError(409, 'This parcel has already been paid');
-      }
-    }
-  }
-
-  // Avoid creating multiple active attempts for the same parcel.
-  const activePayment = await Payment.findOne({
-    parcel: parcel._id,
-    customer: audit.actorUserId,
-    status: 'PENDING',
-  }).lean();
-
-  if (activePayment?.gatewayUrl) {
-    return {
-      payment: activePayment,
-      gatewayUrl: activePayment.gatewayUrl,
-    };
-  }
-
-  const customer = await User.findById(audit.actorUserId).select('name email phone address city district').lean();
-
-  if (!customer?.email || !customer?.phone) {
-    throw new AppError(400, 'Customer email and phone are required for payment', ERROR_CODES.VALIDATION_ERROR);
-  }
-
-  const transactionId = generateTransactionId();
-  console.log({
+  const openAttempt = await Payment.findOne({
     parcelId: parcel._id,
-    transactionId,
-    customerId: audit.actorUserId,
-    amountPoisha: Math.round(amount * 100),
-    currency: 'BDT',
+    provider: 'STRIPE',
     status: 'PENDING',
-    reconciliationStatus: 'NONE',
-    idempotencyKey,
-  });
-
-  const lastPayment = await Payment.findOne({
-    parcelId: parcel._id,
+    gatewayReference: { $type: 'string' },
   })
     .sort({ attemptNumber: -1 })
-    .select('attemptNumber')
     .lean();
 
-  const attemptNumber = (lastPayment?.attemptNumber ?? 0) + 1;
+  return {
+    trackingId: parcel.trackingId,
+    amountPoisha: getChargeAmountPoisha(parcel),
+    nextAttemptNumber: await getNextAttemptNumber(parcel._id),
+    openSessionId: openAttempt?.gatewayReference ?? null,
+  };
+};
 
-  const amountPoisha = parcel.price?.total;
+const registerAttempt = async (input: RegisterAttemptInput) => {
+  const parcel = await findOwnedParcel(input.parcelId, input.userId);
+  const { payment, created } = await findOrCreateAttempt(input);
 
-  if (!Number.isSafeInteger(amountPoisha) || amountPoisha <= 0) {
-    throw new AppError(400, 'Invalid parcel payment amount', ERROR_CODES.VALIDATION_ERROR);
-  }
-
-  const payment = await Payment.create({
-    parcelId: parcel._id,
-    customerId: audit.actorUserId,
-
-    attemptNumber,
-
-    provider: 'SSLCOMMERZ',
-    purpose: 'DELIVERY_CHARGE',
-
-    amountPoisha,
-    currency: 'BDT',
-
-    status: 'INITIATED',
-    reconciliationStatus: 'NONE',
-
-    idempotencyKey: idempotencyKey!,
-    initiatedAt: new Date(),
-  });
-
-  try {
-    const gatewaySession = await sslcommerzClient.initSession({
-      tranId: transactionId,
-      amountBDT: amount,
-      currency: 'BDT',
-
-      productName: `Parcel Delivery - ${parcel.trackingId}`,
-
-      customerName: customer.name || 'Customer',
-      customerEmail: customer.email,
-      customerPhone: customer.phone,
-      customerAddress: parcel.recipient.address,
-      customerCity: parcel.recipient.district,
-      shipName: parcel.recipient.name,
-      shipAddress: parcel.recipient.address,
-      shipCity: parcel.recipient.district,
-
-      paymentId: payment._id.toString(),
-      parcelId: parcel._id.toString(),
-      trackingId: parcel.trackingId,
-    });
-
-    const updatedPayment = await Payment.findByIdAndUpdate(
-      payment._id,
-      {
-        $set: {
-          gatewayUrl: gatewaySession.gatewayUrl,
-          sessionKey: gatewaySession.sessionKey,
-        },
-      },
-      { new: true }
-    );
-
+  if (created) {
     await recordAudit({
-      actorUserId: audit.actorUserId,
-      actorRole: audit.actorRole as any,
+      actorUserId: input.userId,
+      actorRole: USER_ROLES.CUSTOMER,
       action: 'PAYMENT_INITIATED',
       targetType: 'PAYMENT',
       targetId: payment._id.toString(),
-      after: {
-        tranId: transactionId,
-        parcelId: parcel._id.toString(),
-        amount,
-        currency: 'BDT',
-      },
-      requestId: audit.requestId,
-      ipAddress: audit.ipAddress,
-      userAgent: audit.userAgent,
+      parcelId: parcel._id.toString(),
+      after: { sessionId: input.sessionId, amountPoisha: input.amountPoisha, currency: 'BDT' },
     });
-
-    return {
-      payment: updatedPayment,
-      gatewayUrl: gatewaySession.gatewayUrl,
-    };
-  } catch (error) {
-    await Payment.findByIdAndUpdate(payment._id, {
-      $set: {
-        status: 'FAILED',
-      },
-    });
-
-    throw error;
   }
+
+  return { paymentId: payment._id, status: payment.status };
 };
 
-const handleSuccess = async (callback: any, audit?: PaymentAuditContext) => {
-  if (!callback.tran_id || !callback.val_id) {
-    throw new AppError(400, 'Missing SSLCommerz transaction information', ERROR_CODES.VALIDATION_ERROR);
+/** A second charge for an already-paid parcel is kept on record for an Admin to refund. */
+const flagDuplicateCharge = async (paymentId: Types.ObjectId, paymentIntentId: string) =>
+  Payment.findByIdAndUpdate(
+    paymentId,
+    {
+      $set: {
+        providerTransactionId: paymentIntentId,
+        reconciliationStatus: 'REQUIRED',
+        failureReason: 'Charged again for a parcel that was already paid',
+        completedAt: new Date(),
+      },
+    },
+    { returnDocument: 'after' }
+  );
+
+const settlePaid = async (payment: PaymentDocument, input: SettleCheckoutInput) => {
+  const paymentIntentId = input.paymentIntentId as string;
+
+  if (payment.status === 'SUCCESS') {
+    // Replayed confirmation: only repair the parcel if an earlier write was interrupted.
+    await markParcelPaid(payment.parcelId);
+    return payment;
   }
 
-  console.log(callback.tran_id, callback.val_id);
-
-  const payment = await Payment.findOne({
-    tranId: callback.tran_id,
-  });
-  console.log('handleSuccess payment:', payment);
-
-  if (!payment) {
-    throw new AppError(404, 'Payment attempt not found', ERROR_CODES.NOT_FOUND);
+  if (await Payment.exists({ parcelId: payment.parcelId, status: 'SUCCESS' })) {
+    await markParcelPaid(payment.parcelId);
+    return flagDuplicateCharge(payment._id, paymentIntentId);
   }
 
-  const validation = await verifyTransaction(callback.tran_id, callback.val_id);
+  const parcel = await Parcel.findById(payment.parcelId).select('status').lean();
+  const needsReview =
+    !parcel || UNPAYABLE_PARCEL_STATUSES.includes(parcel.status) || input.amountPoisha !== payment.amountPoisha;
 
-  const updatedPayment = await markPaymentSuccessful(payment, validation);
+  let updated: PaymentDocument | null;
+  try {
+    // A confirmed charge wins over an earlier FAILED, CANCELLED or EXPIRED mark.
+    updated = await Payment.findOneAndUpdate(
+      { _id: payment._id, status: { $ne: 'SUCCESS' } },
+      {
+        $set: {
+          status: 'SUCCESS',
+          amountPoisha: input.amountPoisha,
+          providerTransactionId: paymentIntentId,
+          gatewayReference: input.sessionId,
+          validatedAt: new Date(),
+          completedAt: new Date(),
+          failureReason: null,
+          reconciliationStatus: needsReview ? 'REQUIRED' : 'NONE',
+        },
+      },
+      { returnDocument: 'after' }
+    );
+  } catch (error) {
+    if (!isDuplicateKeyError(error)) {
+      throw error;
+    }
+    // Another attempt for this parcel succeeded between the check and the write.
+    return flagDuplicateCharge(payment._id, paymentIntentId);
+  }
 
-  if (audit) {
+  await markParcelPaid(payment.parcelId);
+
+  if (updated) {
     await recordAudit({
-      actorUserId: audit.actorUserId,
-      actorRole: audit.actorRole as any,
+      actorRole: 'SYSTEM',
       action: 'PAYMENT_SUCCESS',
       targetType: 'PAYMENT',
-      targetId: payment._id.toString(),
-      after: {
-        tranId: payment.tranId,
-        status: 'SUCCESS',
-        amount: payment.amount,
-      },
-      requestId: audit.requestId,
-      ipAddress: audit.ipAddress,
-      userAgent: audit.userAgent,
+      targetId: updated._id.toString(),
+      parcelId: updated.parcelId.toString(),
+      after: { paymentIntentId, amountPoisha: updated.amountPoisha, status: 'SUCCESS' },
     });
   }
 
-  return updatedPayment;
+  return updated ?? (await Payment.findById(payment._id));
 };
 
-const handleFailure = async (callback: any) => {
-  if (!callback.tran_id) {
-    throw new AppError(400, 'Missing transaction ID', ERROR_CODES.VALIDATION_ERROR);
+const settleUnpaid = async (payment: PaymentDocument, outcome: 'FAILED' | 'CANCELLED' | 'EXPIRED') => {
+  // Stripe reports a session we expired on cancellation as "expired"; CANCELLED is the truer record.
+  const from: PaymentAttemptStatus[] =
+    outcome === 'CANCELLED' ? [...OPEN_ATTEMPT_STATUSES, 'EXPIRED'] : [...OPEN_ATTEMPT_STATUSES];
+
+  const updated = await Payment.findOneAndUpdate(
+    { _id: payment._id, status: { $in: from } },
+    { $set: { status: outcome, completedAt: new Date() } },
+    { returnDocument: 'after' }
+  );
+
+  const current = updated ?? (await Payment.findById(payment._id));
+
+  if (current?.status === 'FAILED') {
+    await Parcel.updateOne({ _id: current.parcelId, paymentStatus: 'PENDING' }, { $set: { paymentStatus: 'FAILED' } });
   }
 
-  const payment = await Payment.findOne({
-    tranId: callback.tran_id,
-  });
+  return current;
+};
+
+/**
+ * Applies a Stripe Checkout outcome to the Payment and Parcel records. Called by both
+ * the success page and the webhook, in any order and any number of times.
+ */
+const settleCheckout = async (input: SettleCheckoutInput) => {
+  let payment = await Payment.findOne({ gatewayReference: input.sessionId });
+
+  // Records written before sessions were stored are keyed by PaymentIntent.
+  if (!payment && input.paymentIntentId) {
+    payment = await Payment.findOne({ providerTransactionId: input.paymentIntentId });
+    if (payment && !payment.gatewayReference) {
+      payment.gatewayReference = input.sessionId;
+      await payment.save();
+    }
+  }
 
   if (!payment) {
-    throw new AppError(404, 'Payment attempt not found', ERROR_CODES.NOT_FOUND);
+    await findOwnedParcel(input.parcelId, input.userId);
+    payment = (await findOrCreateAttempt(input)).payment;
   }
 
-  if (payment.status === 'SUCCESS') {
-    throw new AppError(409, 'A successful payment cannot be marked as failed', ERROR_CODES.CONFLICT);
+  if (payment.parcelId.toString() !== input.parcelId || payment.customerId.toString() !== input.userId) {
+    throw new AppError(409, 'Checkout session does not match this payment', ERROR_CODES.DOMAIN_RULE_VIOLATION);
   }
 
-  return Payment.findOneAndUpdate(
-    {
-      _id: payment._id,
-      status: 'PENDING',
-    },
-    {
-      $set: {
-        status: 'FAILED',
-      },
-    },
-    { new: true }
-  );
+  const result =
+    input.outcome === 'PAID' ? await settlePaid(payment, input) : await settleUnpaid(payment, input.outcome);
+
+  return { paymentId: result?._id, status: result?.status };
 };
 
-const handleCancellation = async (callback: any) => {
-  if (!callback.tran_id) {
-    throw new AppError(400, 'Missing transaction ID', ERROR_CODES.VALIDATION_ERROR);
-  }
-
-  const payment = await Payment.findOne({
-    tranId: callback.tran_id,
-  });
-
-  if (!payment) {
-    throw new AppError(404, 'Payment attempt not found', ERROR_CODES.NOT_FOUND);
-  }
-
-  if (payment.status === 'SUCCESS') {
-    throw new AppError(409, 'A successful payment cannot be cancelled', ERROR_CODES.CONFLICT);
-  }
-
-  return Payment.findOneAndUpdate(
-    {
-      _id: payment._id,
-      status: 'PENDING',
-    },
-    {
-      $set: {
-        status: 'CANCELLED',
-      },
-    },
-    { new: true }
-  );
-};
-
-const getPaymentById = async (paymentId: string, customerId: string) => {
-  const payment = await Payment.findOne({
-    _id: paymentId,
-    customer: customerId,
-  })
-    .populate('parcel', 'trackingId status paymentStatus')
+const toPaymentView = async (payment: PaymentDocument) => {
+  const parcel = await Parcel.findById(payment.parcelId)
+    .populate('originBranch', 'name branchCode district')
+    .populate('destinationBranch', 'name branchCode district')
+    .select(
+      'trackingId status paymentStatus paymentMethod originBranch destinationBranch recipient.name recipient.district description weight price createdAt'
+    )
     .lean();
+
+  return {
+    payment: {
+      _id: payment._id,
+      status: payment.status,
+      provider: payment.provider,
+      amountPoisha: payment.amountPoisha,
+      currency: payment.currency,
+      transactionId: payment.providerTransactionId ?? null,
+      initiatedAt: payment.initiatedAt,
+      completedAt: payment.completedAt ?? null,
+      needsReview: payment.reconciliationStatus === 'REQUIRED',
+    },
+    parcel,
+  };
+};
+
+const getPaymentBySession = async (sessionId: string, customerId: string) => {
+  const payment = await Payment.findOne({ gatewayReference: sessionId, customerId });
 
   if (!payment) {
     throw new AppError(404, 'Payment not found', ERROR_CODES.NOT_FOUND);
   }
 
-  return payment;
+  return toPaymentView(payment);
+};
+
+const getPaymentById = async (paymentId: string, customerId: string) => {
+  const payment = await Payment.findOne({ _id: paymentId, customerId });
+
+  if (!payment) {
+    throw new AppError(404, 'Payment not found', ERROR_CODES.NOT_FOUND);
+  }
+
+  return toPaymentView(payment);
 };
 
 export const PaymentService = {
-  initiatePayment,
-  handleSuccess,
-  handleFailure,
-  handleCancellation,
+  prepareCheckout,
+  registerAttempt,
+  settleCheckout,
+  getPaymentBySession,
   getPaymentById,
 };

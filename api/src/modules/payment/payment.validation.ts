@@ -7,16 +7,45 @@ import {
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
 
 const objectIdSchema = z.string().trim().regex(OBJECT_ID_REGEX, 'Invalid ID format');
+const checkoutSessionIdSchema = z.string().trim().max(255).regex(/^cs_[A-Za-z0-9_]+$/, 'Invalid session ID');
+const amountPoishaSchema = z.number().int().positive();
 
-export const initiatePaymentSchema = z
+export const prepareCheckoutSchema = z
   .object({
     parcelId: objectIdSchema,
-    idempotencyKey: z
-      .string()
-      .trim()
-      .min(8, 'idempotencyKey must be at least 8 characters')
-      .max(128, 'idempotencyKey must be at most 128 characters')
-      .optional(),
+    userId: objectIdSchema,
+  })
+  .strict();
+
+export const registerAttemptSchema = z
+  .object({
+    parcelId: objectIdSchema,
+    userId: objectIdSchema,
+    sessionId: checkoutSessionIdSchema,
+    gatewayUrl: z.url(),
+    amountPoisha: amountPoishaSchema,
+    attemptNumber: z.number().int().min(1),
+  })
+  .strict();
+
+export const settleCheckoutSchema = z
+  .object({
+    sessionId: checkoutSessionIdSchema,
+    outcome: z.enum(['PAID', 'FAILED', 'CANCELLED', 'EXPIRED']),
+    parcelId: objectIdSchema,
+    userId: objectIdSchema,
+    amountPoisha: amountPoishaSchema,
+    paymentIntentId: z.string().trim().min(1).max(255).optional(),
+  })
+  .strict()
+  .refine((data) => data.outcome !== 'PAID' || Boolean(data.paymentIntentId), {
+    message: 'paymentIntentId is required for a paid session',
+    path: ['paymentIntentId'],
+  });
+
+export const sessionIdParamSchema = z
+  .object({
+    sessionId: checkoutSessionIdSchema,
   })
   .strict();
 
@@ -51,21 +80,8 @@ export const reconcilePaymentSchema = z
   })
   .strict();
 
-export const sslcommerzCallbackSchema = z
-  .object({
-    tran_id: z.string().trim().min(1).optional(),
-    val_id: z.string().trim().optional(),
-    status: z.string().trim().optional(),
-    amount: z.union([z.string(), z.number()]).optional(),
-    currency: z.string().trim().optional(),
-    currency_type: z.string().trim().optional(),
-    bank_tran_id: z.string().trim().optional(),
-    error: z.string().trim().optional(),
-    failedreason: z.string().trim().optional(),
-  })
-  .passthrough();
-
-export type InitiatePaymentInput = z.infer<typeof initiatePaymentSchema>;
+export type PrepareCheckoutInput = z.infer<typeof prepareCheckoutSchema>;
+export type RegisterAttemptInput = z.infer<typeof registerAttemptSchema>;
+export type SettleCheckoutInput = z.infer<typeof settleCheckoutSchema>;
 export type ListPaymentsQuery = z.infer<typeof listPaymentsQuerySchema>;
 export type ReconcilePaymentInput = z.infer<typeof reconcilePaymentSchema>;
-export type SslcommerzCallbackInput = z.infer<typeof sslcommerzCallbackSchema>;

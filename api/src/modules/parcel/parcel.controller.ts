@@ -5,6 +5,7 @@ import { AppError } from '../../utils/AppError';
 import { catchAsync } from '../../utils/catchAsync';
 import { sendResponse } from '../../utils/sendResponse';
 import { ParcelService, ParcelAuditContext } from './parcel.service';
+import { ParcelTrackingService } from './parcel.tracking.service';
 import {
   CreateParcelInput,
   ListParcelsQuery,
@@ -68,9 +69,22 @@ const getParcelById = catchAsync(async (req: Request, res: Response): Promise<vo
 });
 
 const getParcelByTrackingId = catchAsync(async (req: Request, res: Response): Promise<void> => {
-  const { trackingId } = req.params as { trackingId: string };
+  const { trackingId } = req.validated?.params as { trackingId: string };
 
-  const result = await ParcelService.getParcelByTrackingId(trackingId);
+  const result = await ParcelTrackingService.getPublicTracking(trackingId);
+
+  sendResponse(res, {
+    statusCode: 200,
+    message: 'Parcel tracking information retrieved successfully',
+    data: result,
+  });
+});
+
+const getMyParcelTracking = catchAsync(async (req: Request, res: Response): Promise<void> => {
+  const audit = getAuditContext(req);
+  const { trackingId } = req.validated?.params as { trackingId: string };
+
+  const result = await ParcelTrackingService.getOwnerTracking(trackingId, audit.actorUserId);
 
   sendResponse(res, {
     statusCode: 200,
@@ -145,6 +159,7 @@ export const ParcelController = {
   getParcelById,
   getParcelByTrackingId,
   getMyParcels,
+  getMyParcelTracking,
   getParcelsByBranch,
   updateParcelStatus,
   updatePaymentStatus,

@@ -1,6 +1,6 @@
 import { HydratedDocument, Schema, Types, model } from 'mongoose';
 
-export const PAYMENT_PROVIDERS = ['SSLCOMMERZ'] as const;
+export const PAYMENT_PROVIDERS = ['SSLCOMMERZ', 'STRIPE'] as const;
 export type PaymentProvider = (typeof PAYMENT_PROVIDERS)[number];
 
 export const PAYMENT_PURPOSES = ['DELIVERY_CHARGE'] as const;
@@ -156,6 +156,13 @@ paymentSchema.index(
   {
     unique: true,
     partialFilterExpression: { providerTransactionId: { $type: 'string' } },
+  }
+);
+paymentSchema.index(
+  { gatewayReference: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { gatewayReference: { $type: 'string' } },
   }
 );
 paymentSchema.index({ parcelId: 1, attemptNumber: 1 }, { unique: true });

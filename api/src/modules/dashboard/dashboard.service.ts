@@ -3,6 +3,7 @@ import { USER_ROLES, USER_STATUSES } from '../../constants/roles';
 import { AppError } from '../../utils/AppError';
 import { Branch } from '../branch/branch.model';
 import { OperatorService } from '../operator/operator.service';
+import { OperatorParcelService } from '../parcel/parcel.operator.service';
 import { User } from '../user/user.model';
 
 export interface AdminDashboardSummary {
@@ -44,6 +45,7 @@ export interface OperatorDashboardSummary {
   team: {
     activeOperators: number;
   };
+  parcels: Awaited<ReturnType<typeof OperatorParcelService.getBranchSummary>>;
 }
 
 const getAdminDashboard = async (): Promise<AdminDashboardSummary> => {
@@ -93,11 +95,14 @@ const getOperatorDashboard = async (userId: string): Promise<OperatorDashboardSu
     );
   }
 
-  const activeOperators = await User.countDocuments({
-    role: USER_ROLES.OPERATOR,
-    status: USER_STATUSES.ACTIVE,
-    branchId: operator.branchId,
-  });
+  const [activeOperators, parcels] = await Promise.all([
+    User.countDocuments({
+      role: USER_ROLES.OPERATOR,
+      status: USER_STATUSES.ACTIVE,
+      branchId: operator.branchId,
+    }),
+    OperatorParcelService.getBranchSummary(branch._id.toString()),
+  ]);
 
   return {
     operator: {
@@ -120,6 +125,7 @@ const getOperatorDashboard = async (userId: string): Promise<OperatorDashboardSu
     team: {
       activeOperators,
     },
+    parcels,
   };
 };
 

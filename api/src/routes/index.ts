@@ -5,6 +5,7 @@ import { BranchRoutes } from '../modules/branch/branch.route';
 import { DashboardRoutes } from '../modules/dashboard/dashboard.route';
 import { HealthRoutes } from '../modules/health/health.route';
 import { OperatorRoutes } from '../modules/operator/operator.route';
+import { OperatorParcelRoutes } from '../modules/parcel/parcel.operator.route';
 import { ParcelRoutes } from '../modules/parcel/parcel.route';
 import { PaymentRoutes } from '../modules/payment/payment.route';
 
@@ -27,6 +28,10 @@ const moduleRoutes: ModuleRoute[] = [
   {
     path: '/branches',
     route: BranchRoutes,
+  },
+  {
+    path: '/operator/parcels',
+    route: OperatorParcelRoutes,
   },
   {
     path: '/admin/operators',

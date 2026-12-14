@@ -16,6 +16,8 @@ import {
 
 const router = Router();
 
+// Operators work through /operator/parcels, which limits them to their own branch.
+
 // Public parcel tracking
 router.get(
   '/tracking/:trackingId',
@@ -36,11 +38,22 @@ router.get(
   ParcelController.getMyParcels
 );
 
+// Customer's private tracking view of one of their own parcels
+router.get(
+  '/my-parcels/tracking/:trackingId',
+  authenticate,
+  authorizeRoles(USER_ROLES.CUSTOMER),
+  validateRequest({
+    params: zodValidator(trackingIdParamSchema),
+  }),
+  ParcelController.getMyParcelTracking
+);
+
 // Branch-specific parcels
 router.get(
   '/branch/:branchId',
   authenticate,
-  authorizeRoles(USER_ROLES.ADMIN, USER_ROLES.OPERATOR),
+  authorizeRoles(USER_ROLES.ADMIN),
   validateRequest({
     query: zodValidator(listParcelsQuerySchema),
   }),
@@ -51,7 +64,7 @@ router.get(
 router.get(
   '/',
   authenticate,
-  authorizeRoles(USER_ROLES.ADMIN, USER_ROLES.OPERATOR),
+  authorizeRoles(USER_ROLES.ADMIN),
   validateRequest({
     query: zodValidator(listParcelsQuerySchema),
   }),
@@ -73,7 +86,7 @@ router.post(
 router.patch(
   '/:id/status',
   authenticate,
-  authorizeRoles(USER_ROLES.ADMIN, USER_ROLES.OPERATOR),
+  authorizeRoles(USER_ROLES.ADMIN),
   validateRequest({
     params: zodValidator(parcelIdParamSchema),
     body: zodValidator(updateParcelStatusSchema),
@@ -97,7 +110,7 @@ router.patch(
 router.get(
   '/:id',
   authenticate,
-  authorizeRoles(USER_ROLES.ADMIN, USER_ROLES.OPERATOR, USER_ROLES.CUSTOMER),
+  authorizeRoles(USER_ROLES.ADMIN, USER_ROLES.CUSTOMER),
   validateRequest({
     params: zodValidator(parcelIdParamSchema),
   }),

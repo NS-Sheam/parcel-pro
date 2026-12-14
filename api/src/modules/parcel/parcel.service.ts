@@ -1,10 +1,11 @@
-import { Types } from 'mongoose';
+import { ClientSession, Types, startSession } from 'mongoose';
 import { ERROR_CODES } from '../../constants/errorCodes';
 import { USER_ROLES } from '../../constants/roles';
 import { AppError } from '../../utils/AppError';
 import { recordAudit } from '../audit/audit.service';
 import { Branch } from '../branch/branch.model';
-import { Parcel, PARCEL_STATUSES, ParcelStatus } from './parcel.model';
+import { Parcel, PARCEL_STATUSES, ParcelDocument, ParcelStatus } from './parcel.model';
+import { appendTrackingHistory, ITrackingHistory, TrackingEventInput } from './tracking-history.model';
 import { CreateParcelInput, ListParcelsQuery } from './parcel.validation';
 import { AuditActorRole } from '../audit/audit.interface';
 
@@ -16,9 +17,11 @@ export interface ParcelAuditContext {
   userAgent?: string;
 }
 
-const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const MAX_DELIVERY_ATTEMPTS = 3;
 
-const STATUS_TRANSITIONS: Record<ParcelStatus, ParcelStatus[]> = {
+export const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export const STATUS_TRANSITIONS: Record<ParcelStatus, ParcelStatus[]> = {
   BOOKED: ['RECEIVED_AT_ORIGIN', 'CANCELLED'],
   RECEIVED_AT_ORIGIN: ['IN_TRANSIT', 'CANCELLED'],
   IN_TRANSIT: ['RECEIVED_AT_DESTINATION', 'RETURN_TO_SENDER'],
@@ -64,22 +67,6 @@ const getParcelById = async (id: string, customerId?: string) => {
   return parcel;
 };
 
-const getParcelByTrackingId = async (trackingId: string) => {
-  const parcel = await Parcel.findOne({
-    trackingId: trackingId.trim().toUpperCase(),
-  })
-    .populate('originBranch', 'name branchCode district')
-    .populate('destinationBranch', 'name branchCode district')
-    .populate('currentBranch', 'name branchCode district')
-    .lean();
-
-  if (!parcel) {
-    throw new AppError(404, 'Parcel not found', ERROR_CODES.NOT_FOUND);
-  }
-
-  return parcel;
-};
-
 const createParcel = async (payload: CreateParcelInput, audit: ParcelAuditContext, userId: string) => {
   const [originBranch, destinationBranch] = await Promise.all([
     Branch.findOne({
@@ -116,22 +103,55 @@ const createParcel = async (payload: CreateParcelInput, audit: ParcelAuditContex
 
   const total = deliveryCharge + codCharge - discount;
 
-  const parcel = await Parcel.create({
-    ...payload,
-    trackingId,
-    currentBranch: payload.originBranch,
-    status: 'BOOKED',
-    paymentStatus: 'PENDING',
-    deliveryAttempts: 0,
-    customer: userId,
+  const session = await startSession();
+  let created: ParcelDocument | undefined;
+  try {
+    await session.withTransaction(async () => {
+      const [parcel] = await Parcel.create(
+        [
+          {
+            ...payload,
+            trackingId,
+            currentBranch: payload.originBranch,
+            status: 'BOOKED',
+            paymentStatus: 'PENDING',
+            deliveryAttempts: 0,
+            customer: userId,
 
-    price: {
-      deliveryCharge,
-      codCharge,
-      discount,
-      total,
-    },
-  });
+            price: {
+              deliveryCharge,
+              codCharge,
+              discount,
+              total,
+            },
+          },
+        ],
+        { session }
+      );
+
+      await appendTrackingHistory(
+        parcel._id,
+        [
+          {
+            fromStatus: null,
+            toStatus: 'BOOKED',
+            actorUserId: new Types.ObjectId(audit.actorUserId),
+            actorRole: audit.actorRole as ITrackingHistory['actorRole'],
+            actorBranchId: null,
+            branchId: parcel.originBranch,
+            note: null,
+            metadata: null,
+          },
+        ],
+        session
+      );
+      created = parcel;
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  const parcel = created as ParcelDocument;
 
   await recordAudit({
     actorUserId: audit.actorUserId,
@@ -240,6 +260,10 @@ const updateParcelStatus = async (
     reason?: string;
     currentBranch?: string;
     receiverName?: string;
+    /** Branch of the acting operator, read from their user record. */
+    actorBranchId?: string;
+    /** Extra permission check, run against the parcel as read inside the transaction. */
+    authorize?: (parcel: ParcelDocument) => void;
   }
 ) => {
   validateObjectId(parcelId);
@@ -248,87 +272,142 @@ const updateParcelStatus = async (
     throw new AppError(400, 'Invalid parcel status', ERROR_CODES.VALIDATION_ERROR);
   }
 
-  const parcel = await Parcel.findById(parcelId);
+  // A concurrent update to the same parcel aborts and retries this transaction, so the
+  // checks below always run against the latest state.
+  const applyTransition = async (session: ClientSession) => {
+    const parcel = await Parcel.findById(parcelId).session(session);
 
-  if (!parcel) {
-    throw new AppError(404, 'Parcel not found', ERROR_CODES.NOT_FOUND);
-  }
+    if (!parcel) {
+      throw new AppError(404, 'Parcel not found', ERROR_CODES.NOT_FOUND);
+    }
 
-  const previousStatus = parcel.status;
+    options?.authorize?.(parcel);
 
-  if (!STATUS_TRANSITIONS[previousStatus].includes(nextStatus)) {
-    throw new AppError(
-      400,
-      `Cannot transition parcel from ${previousStatus} to ${nextStatus}`,
-      ERROR_CODES.VALIDATION_ERROR
-    );
-  }
+    const previousStatus = parcel.status;
+    const previousBranch = parcel.currentBranch;
 
-  const before = {
-    status: previousStatus,
-    currentBranch: parcel.currentBranch?.toString(),
-    deliveryAttempts: parcel.deliveryAttempts,
+    if (!STATUS_TRANSITIONS[previousStatus].includes(nextStatus)) {
+      throw new AppError(
+        400,
+        `Cannot transition parcel from ${previousStatus} to ${nextStatus}`,
+        ERROR_CODES.INVALID_TRANSITION
+      );
+    }
+
+    const before = {
+      status: previousStatus,
+      currentBranch: previousBranch?.toString(),
+      deliveryAttempts: parcel.deliveryAttempts,
+    };
+
+    // Branch transfer / receiving logic.
+    if (nextStatus === 'RECEIVED_AT_DESTINATION' && options?.currentBranch) {
+      validateObjectId(options.currentBranch);
+
+      if (options.currentBranch !== parcel.destinationBranch.toString()) {
+        throw new AppError(400, 'Parcel must be received at its destination branch', ERROR_CODES.VALIDATION_ERROR);
+      }
+
+      parcel.currentBranch = new Types.ObjectId(options.currentBranch);
+    }
+
+    if (nextStatus === 'RECEIVED_AT_ORIGIN') {
+      parcel.currentBranch = parcel.originBranch;
+    }
+
+    if (nextStatus === 'IN_TRANSIT') {
+      // The parcel has left the origin branch.
+      parcel.currentBranch = undefined;
+    }
+
+    if (nextStatus === 'OUT_FOR_DELIVERY' && parcel.deliveryAttempts >= MAX_DELIVERY_ATTEMPTS) {
+      throw new AppError(400, 'Maximum delivery attempts reached', ERROR_CODES.MAX_DELIVERY_ATTEMPTS_REACHED);
+    }
+
+    if (nextStatus === 'DELIVERY_FAILED') {
+      if (parcel.deliveryAttempts >= MAX_DELIVERY_ATTEMPTS) {
+        throw new AppError(400, 'Maximum delivery attempts reached', ERROR_CODES.MAX_DELIVERY_ATTEMPTS_REACHED);
+      }
+
+      if (!options?.reason?.trim()) {
+        throw new AppError(400, 'Delivery failure reason is required', ERROR_CODES.VALIDATION_ERROR);
+      }
+
+      parcel.deliveryAttempts += 1;
+      parcel.lastDeliveryFailureReason = options.reason.trim();
+    }
+
+    if (nextStatus === 'DELIVERED') {
+      if (!options?.receiverName?.trim()) {
+        throw new AppError(400, 'Receiver name is required', ERROR_CODES.VALIDATION_ERROR);
+      }
+
+      parcel.deliveryConfirmation = {
+        receiverName: options.receiverName.trim(),
+        confirmedAt: new Date(),
+      };
+    }
+
+    if (nextStatus === 'CANCELLED') {
+      if (!options?.reason?.trim()) {
+        throw new AppError(400, 'Cancellation reason is required', ERROR_CODES.VALIDATION_ERROR);
+      }
+
+      parcel.cancellation = {
+        cancelledBy: new Types.ObjectId(audit.actorUserId),
+        reason: options.reason.trim(),
+        cancelledAt: new Date(),
+      };
+    }
+
+    parcel.status = nextStatus;
+
+    const events: TrackingEventInput[] = [
+      {
+        fromStatus: previousStatus,
+        toStatus: nextStatus,
+        actorUserId: new Types.ObjectId(audit.actorUserId),
+        actorRole: audit.actorRole as ITrackingHistory['actorRole'],
+        actorBranchId: options?.actorBranchId ? new Types.ObjectId(options.actorBranchId) : null,
+        // A departing parcel has no current branch, so record the one it left.
+        branchId: parcel.currentBranch ?? previousBranch ?? null,
+        note: options?.reason?.trim() || null,
+        metadata: nextStatus === 'DELIVERY_FAILED' ? { attemptNumber: parcel.deliveryAttempts } : null,
+      },
+    ];
+
+    // BR-FAIL-06: the third failed attempt sends the parcel back.
+    if (nextStatus === 'DELIVERY_FAILED' && parcel.deliveryAttempts >= MAX_DELIVERY_ATTEMPTS) {
+      parcel.status = 'RETURN_TO_SENDER';
+      events.push({
+        fromStatus: 'DELIVERY_FAILED',
+        toStatus: 'RETURN_TO_SENDER',
+        actorUserId: null,
+        actorRole: 'SYSTEM',
+        actorBranchId: null,
+        branchId: parcel.currentBranch ?? previousBranch ?? null,
+        note: `Returned after ${MAX_DELIVERY_ATTEMPTS} failed delivery attempts`,
+        metadata: null,
+      });
+    }
+
+    await parcel.save({ session });
+    await appendTrackingHistory(parcel._id, events, session);
+
+    return { parcel, before };
   };
 
-  // Branch transfer / receiving logic.
-  if (nextStatus === 'RECEIVED_AT_DESTINATION' && options?.currentBranch) {
-    validateObjectId(options.currentBranch);
-
-    if (options.currentBranch !== parcel.destinationBranch.toString()) {
-      throw new AppError(400, 'Parcel must be received at its destination branch', ERROR_CODES.VALIDATION_ERROR);
-    }
-
-    parcel.currentBranch = new Types.ObjectId(options.currentBranch);
+  const session = await startSession();
+  let outcome: Awaited<ReturnType<typeof applyTransition>> | undefined;
+  try {
+    await session.withTransaction(async () => {
+      outcome = await applyTransition(session);
+    });
+  } finally {
+    await session.endSession();
   }
 
-  if (nextStatus === 'RECEIVED_AT_ORIGIN') {
-    parcel.currentBranch = parcel.originBranch;
-  }
-
-  if (nextStatus === 'IN_TRANSIT') {
-    // The parcel has left the origin branch.
-    parcel.currentBranch = undefined;
-  }
-
-  if (nextStatus === 'DELIVERY_FAILED') {
-    if (parcel.deliveryAttempts >= 3) {
-      throw new AppError(400, 'Maximum delivery attempts reached', ERROR_CODES.VALIDATION_ERROR);
-    }
-
-    if (!options?.reason?.trim()) {
-      throw new AppError(400, 'Delivery failure reason is required', ERROR_CODES.VALIDATION_ERROR);
-    }
-
-    parcel.deliveryAttempts += 1;
-    parcel.lastDeliveryFailureReason = options.reason.trim();
-  }
-
-  if (nextStatus === 'DELIVERED') {
-    if (!options?.receiverName?.trim()) {
-      throw new AppError(400, 'Receiver name is required', ERROR_CODES.VALIDATION_ERROR);
-    }
-
-    parcel.deliveryConfirmation = {
-      receiverName: options.receiverName.trim(),
-      confirmedAt: new Date(),
-    };
-  }
-
-  if (nextStatus === 'CANCELLED') {
-    if (!options?.reason?.trim()) {
-      throw new AppError(400, 'Cancellation reason is required', ERROR_CODES.VALIDATION_ERROR);
-    }
-
-    parcel.cancellation = {
-      cancelledBy: new Types.ObjectId(audit.actorUserId),
-      reason: options.reason.trim(),
-      cancelledAt: new Date(),
-    };
-  }
-
-  parcel.status = nextStatus;
-
-  await parcel.save();
+  const { parcel, before } = outcome as Awaited<ReturnType<typeof applyTransition>>;
 
   await recordAudit({
     actorUserId: audit.actorUserId,
@@ -397,7 +476,6 @@ const getParcelsByBranch = async (branchId: string, query: ListParcelsQuery) => 
 export const ParcelService = {
   createParcel,
   getParcelById,
-  getParcelByTrackingId,
   listParcels,
   getCustomerParcels,
   updateParcelStatus,
