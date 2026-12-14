@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
-import { MapPin, Package, RefreshCw, Search } from "lucide-react";
+import { Package, RefreshCw, Search } from "lucide-react";
 import { ErrorState, LoadingState } from "@/components/dashboard/DataState";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import {
@@ -14,6 +14,7 @@ import {
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { TrackingTimeline } from "@/components/tracking/TrackingTimeline";
 import { ApiError, apiRequest, publicApiRequest } from "@/lib/api";
 import type { TrackingBranch, TrackingResult } from "@/lib/api-types";
 import { authClient } from "@/lib/auth-client";
@@ -148,8 +149,7 @@ export function TrackingView() {
 }
 
 function TrackingDetails({ result, onRefresh }: { result: TrackingResult; onRefresh: () => void }) {
-  const newestFirst = [...result.history].reverse();
-  const latest = newestFirst[0];
+  const latest = result.history[result.history.length - 1];
   // The parcel record is authoritative if a history entry was ever missed.
   const latestMatches = latest?.status === result.status;
   const details = result.private;
@@ -185,33 +185,7 @@ function TrackingDetails({ result, onRefresh }: { result: TrackingResult; onRefr
             <CardTitle>Tracking history</CardTitle>
           </CardHeader>
           <CardContent className="pt-5">
-            <ol>
-              {newestFirst.map((event, index) => (
-                <li key={`${event.status}-${event.at}`} className="relative flex gap-3 pb-6 last:pb-0">
-                  {index < newestFirst.length - 1 ? (
-                    <span className="absolute left-[7px] top-4 h-full w-px bg-slate-200" aria-hidden="true" />
-                  ) : null}
-                  <span
-                    className={cn(
-                      "relative mt-1 size-4 shrink-0 rounded-full border-2",
-                      index === 0 ? "border-emerald-600 bg-emerald-600 ring-4 ring-emerald-100" : "border-slate-300 bg-white"
-                    )}
-                    aria-hidden="true"
-                  />
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-slate-900">{formatParcelStatusLabel(event.status)}</p>
-                    <p className="text-xs text-slate-500">{formatDateTime(event.at)}</p>
-                    {event.location ? (
-                      <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-600">
-                        <MapPin className="size-3 shrink-0" aria-hidden="true" />
-                        {formatBranch(event.location)}
-                      </p>
-                    ) : null}
-                    {event.note ? <p className="mt-0.5 text-xs text-slate-600">{event.note}</p> : null}
-                  </div>
-                </li>
-              ))}
-            </ol>
+            <TrackingTimeline history={result.history} />
           </CardContent>
         </Card>
 

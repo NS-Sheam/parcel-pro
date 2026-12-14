@@ -97,6 +97,18 @@ export interface OperatorDashboard {
   team: {
     activeOperators: number;
   };
+  parcels: {
+    total: number;
+    byStatus: Record<ParcelStatus, number>;
+    recentParcels: OperatorParcelSummary[];
+    recentActivity: Array<{
+      _id: string;
+      parcelId: string;
+      trackingId: string;
+      status: ParcelStatus;
+      at: string;
+    }>;
+  };
 }
 
 export type ParcelStatus =
@@ -258,4 +270,34 @@ export interface TrackingResult {
     deliveryAttempts: number;
     receiverName: string | null;
   };
+}
+
+export interface OperatorParcelSummary {
+  _id: string;
+  trackingId: string;
+  status: ParcelStatus;
+  paymentMethod: ParcelPaymentMethod;
+  paymentStatus: ParcelPaymentStatus;
+  originBranch: ParcelBranchRef;
+  destinationBranch: ParcelBranchRef;
+  recipient: { name: string; district: string };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OperatorParcelsResponse {
+  parcels: OperatorParcelSummary[];
+  pagination: CustomerParcelsResponse["pagination"];
+}
+
+export interface OperatorParcelDetail {
+  parcel: Omit<CustomerParcel, "price" | "customer"> & {
+    customer: { _id: string; name: string; phone?: string } | null;
+  };
+  isOriginBranch: boolean;
+  isDestinationBranch: boolean;
+  /** Status changes this operator may make now, decided by the server. */
+  actions: ParcelStatus[];
+  blockedReason: string | null;
+  history: TrackingEvent[];
 }
