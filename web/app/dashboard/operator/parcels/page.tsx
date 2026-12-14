@@ -1,21 +1,19 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ChevronLeft, ChevronRight, Package, Search } from 'lucide-react';
-import { ErrorState, LoadingState } from '@/components/dashboard/DataState';
+import { Suspense } from 'react';
+import { Package, Search } from 'lucide-react';
+import { ErrorState } from '@/components/dashboard/DataState';
+import { TableSkeleton } from '@/components/dashboard/DataTable';
+import { Pagination } from '@/components/dashboard/Pagination';
 import { EmptyState } from '@/components/dashboard/EmptyState';
 import { PageHeader } from '@/components/dashboard/PageHeader';
 import { formatParcelStatusLabel } from '@/components/dashboard/ParcelBadges';
 import { OperatorParcelList } from '@/components/operator/OperatorParcelList';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
-import { ApiError, apiRequest } from '@/lib/api';
-import type { OperatorParcelsResponse, ParcelStatus } from '@/lib/api-types';
-
-const PAGE_SIZE = 10;
+import type { OperatorParcelSummary, ParcelStatus } from '@/lib/api-types';
+import { useListQuery, usePaginatedList, useSearchInput } from '@/lib/list-query';
 
 const STATUSES: ParcelStatus[] = [
   'BOOKED',
@@ -29,60 +27,18 @@ const STATUSES: ParcelStatus[] = [
   'CANCELLED',
 ];
 
-type Result = { key: string; data?: OperatorParcelsResponse; error?: string };
-
 function BranchParcels() {
-  const router = useRouter();
-  const pathname = usePathname();
-  const rawStatus = useSearchParams().get('status');
-  const status = STATUSES.find((value) => value === rawStatus) ?? '';
-
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const [pageStatus, setPageStatus] = useState(status);
-  const [reloadKey, setReloadKey] = useState(0);
-  const [result, setResult] = useState<Result | null>(null);
-
-  // A new status filter starts from the first page.
-  if (pageStatus !== status) {
-    setPageStatus(status);
-    setPage(1);
-  }
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (searchInput.trim() !== search) {
-        setSearch(searchInput.trim());
-        setPage(1);
-      }
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchInput, search]);
+  const query = useListQuery();
+  const { search, update } = query;
+  const [searchInput, setSearchInput] = useSearchInput(search, update);
+  const status = query.filter('status', STATUSES);
 
   //  ?page=3&limit=10&search=PKG-123&status=IN_TRANSIT
-  const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
-  if (search) params.set('search', search);
-  if (status) params.set('status', status);
-  const query = params.toString();
-  const key = `${query}#${reloadKey}`;
 
-  useEffect(() => {
-    let active = true;
-    apiRequest<OperatorParcelsResponse>(`/operator/parcels?${query}`)
-      .then((data) => active && setResult({ key, data }))
-      .catch(
-        (error: unknown) =>
-          active &&
-          setResult({ key, error: error instanceof ApiError ? error.message : 'Unable to load branch parcels.' })
-      );
-    return () => {
-      active = false;
-    };
-  }, [query, key]);
-
-  const current = result?.key === key ? result : null;
-  const pagination = current?.data?.pagination;
+  const { response, isLoading, error, reload } = usePaginatedList<OperatorParcelSummary>('/operator/parcels', query, {
+    search: search.slice(0, 50),
+    status,
+  });
 
   return (
     <div>
@@ -110,9 +66,7 @@ function BranchParcels() {
             id="parcel-status"
             className="h-9"
             value={status}
-            onChange={(event) =>
-              router.replace(event.target.value ? `${pathname}?status=${event.target.value}` : pathname)
-            }
+            onChange={(event) => update({ status: event.target.value })}
           >
             <option value="">All statuses</option>
             {STATUSES.map((value) => (
@@ -124,50 +78,32 @@ function BranchParcels() {
         </div>
       </div>
 
-      {!current ? (
-        <LoadingState label="Loading branch parcels..." />
-      ) : current.error || !current.data ? (
-        <ErrorState
-          message={current.error ?? 'Unable to load branch parcels.'}
-          onRetry={() => setReloadKey((k) => k + 1)}
-        />
-      ) : current.data.parcels.length === 0 ? (
-        <EmptyState
-          icon={Package}
-          title="No parcels found"
-          description={
-            search || status
-              ? 'No parcels at your branch match these filters.'
-              : 'Parcels sent from or to your branch will appear here.'
-          }
-        />
-      ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-          <OperatorParcelList parcels={current.data.parcels} />
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-3 text-sm text-slate-500">
-            <p>
-              {pagination?.total} {pagination?.total === 1 ? 'parcel' : 'parcels'} · page {page} of{' '}
-              {Math.max(1, pagination?.totalPages ?? 1)}
-            </p>
-            <div className="flex gap-2">
-              <Button type="button" variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-                <ChevronLeft className="size-4" aria-hidden="true" />
-                Previous
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={page >= (pagination?.totalPages ?? 1)}
-                onClick={() => setPage(page + 1)}
-              >
-                Next
-                <ChevronRight className="size-4" aria-hidden="true" />
-              </Button>
-            </div>
+      {isLoading ? <TableSkeleton label="Loading branch parcels..." /> : null}
+      {!isLoading && error ? <ErrorState message={error} onRetry={reload} /> : null}
+
+      {!isLoading && response ? (
+        response.data.length === 0 ? (
+          <EmptyState
+            icon={Package}
+            title="No parcels found"
+            description={
+              search || status
+                ? 'No parcels at your branch match these filters.'
+                : 'Parcels sent from or to your branch will appear here.'
+            }
+          />
+        ) : (
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+            <OperatorParcelList parcels={response.data} />
+            <Pagination
+              pagination={response.pagination}
+              itemName="parcels"
+              update={update}
+              className="border-t border-slate-100"
+            />
           </div>
-        </div>
-      )}
+        )
+      ) : null}
     </div>
   );
 }
@@ -176,7 +112,7 @@ export default function OperatorParcelsPage() {
   return (
     <div>
       <PageHeader title="Branch parcels" description="Parcels sent from or to your assigned branch." />
-      <Suspense fallback={<LoadingState />}>
+      <Suspense fallback={<TableSkeleton />}>
         <BranchParcels />
       </Suspense>
     </div>

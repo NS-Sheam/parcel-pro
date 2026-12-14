@@ -1,15 +1,5 @@
 import type { AppRole, AppUserStatus } from './roles';
 
-export interface OperatorParcelsResponse {
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  };
-  parcels: OperatorParcelSummary[];
-}
-
 export interface BranchSummary {
   _id: string;
   branchCode: string;

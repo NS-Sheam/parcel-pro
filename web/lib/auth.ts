@@ -1,9 +1,10 @@
 import { betterAuth } from 'better-auth';
+import { createAuthMiddleware } from 'better-auth/api';
 import { mongodbAdapter } from 'better-auth/adapters/mongodb';
 import { nextCookies } from 'better-auth/next-js';
 import { bearer, jwt } from 'better-auth/plugins';
 import { ObjectId } from 'mongodb';
-import { getMongoClient, getMongoDb } from './mongodb';
+import { ensureMongoConnected, getMongoClient, getMongoDb } from './mongodb';
 
 const mongoClient = getMongoClient();
 const mongoDb = getMongoDb();
@@ -19,6 +20,12 @@ export const auth = betterAuth({
     client: mongoClient,
     usePlural: true,
   }),
+  // Runs before every auth endpoint and auth.api call, ahead of any database query.
+  hooks: {
+    before: createAuthMiddleware(async () => {
+      await ensureMongoConnected();
+    }),
+  },
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,

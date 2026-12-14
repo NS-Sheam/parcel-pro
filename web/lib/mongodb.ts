@@ -15,7 +15,8 @@ function getMongoUri(): string {
 export function getMongoClient(): MongoClient {
   if (!globalForMongo.__parcelProMongoClient) {
     globalForMongo.__parcelProMongoClient = new MongoClient(getMongoUri(), {
-      serverSelectionTimeoutMS: 5000,
+      // Allows for a slow first connection on a serverless cold start.
+      serverSelectionTimeoutMS: 10_000,
     });
   }
   return globalForMongo.__parcelProMongoClient;
@@ -23,4 +24,13 @@ export function getMongoClient(): MongoClient {
 
 export function getMongoDb() {
   return getMongoClient().db();
+}
+
+/**
+ * Call before querying. If a connection attempt fails, the driver keeps its closed
+ * topology and every later query throws "Topology is closed"; connect() builds a new
+ * one. It returns immediately while the connection is healthy.
+ */
+export async function ensureMongoConnected(): Promise<void> {
+  await getMongoClient().connect();
 }
